@@ -37,6 +37,10 @@ pub fn source(store: &Store, id: &str, file: &str, step: Option<&str>) -> Result
         snapshot.to_owned()
     } else {
         let release = store.transaction(|db| db::lookup(db, revision))?;
+        ensure!(
+            release.get("command").is_none(),
+            "EXTERNAL_SOURCE_NOT_SNAPSHOTTED"
+        );
         release["snapshot"]
             .as_str()
             .context("Missing snapshot")?
@@ -195,6 +199,7 @@ pub fn build(store: &Store, directory: &Path) -> Result<Release> {
     let dest = store.home.join("snapshots").join(&snapshot);
     fs::create_dir_all(dest.parent().unwrap())?;
     let release = Release {
+        command: None,
         revision: format!("trial:{snapshot}"),
         manifest,
         host_target: TARGET.into(),
@@ -283,7 +288,11 @@ pub struct Plan {
     pub blockers: Vec<Value>,
 }
 
+#[derive(Clone)]
 pub struct Step {
+    pub when: Option<smp::Condition>,
+    pub parallel: Option<String>,
+    pub fingerprint: Option<super::command::Fingerprint>,
     pub id: String,
     pub release: Release,
     input: Value,
@@ -333,16 +342,28 @@ impl Step {
 
     fn preflight(&mut self, store: &Store, blockers: &mut Vec<Value>) -> Result<()> {
         let release = &self.release;
-        let path = executable(&store.home.join("snapshots").join(&release.snapshot));
-        match digest(&path) {
-            Err(_) => blockers.push(json!({"step":self.id,"code":"BUILD_UNAVAILABLE"})),
-            Ok(_) if release.host_target != TARGET => {
-                blockers.push(json!({"step":self.id,"code":"UNSUPPORTED_PLATFORM"}))
+        if let Some(command) = &release.command {
+            match command.inspect(){
+                Ok(fingerprint)=>{
+                if command.pin && super::package::hash(&fingerprint)?!=release.source_digest{
+                    blockers.push(json!({"step":self.id,"code":"PIN_MISMATCH"}));
+                }
+                self.fingerprint=Some(fingerprint);
             }
-            Ok(d) if d != release.digest => {
-                blockers.push(json!({"step":self.id,"code":"BINARY_MISMATCH"}))
+                Err(e)=>blockers.push(json!({"step":self.id,"code":e.to_string().split_whitespace().next(),"message":format!("{e:#}")}))
             }
-            _ => {}
+        } else {
+            let path = executable(&store.home.join("snapshots").join(&release.snapshot));
+            match digest(&path) {
+                Err(_) => blockers.push(json!({"step":self.id,"code":"BUILD_UNAVAILABLE"})),
+                Ok(_) if release.host_target != TARGET => {
+                    blockers.push(json!({"step":self.id,"code":"UNSUPPORTED_PLATFORM"}))
+                }
+                Ok(d) if d != release.digest => {
+                    blockers.push(json!({"step":self.id,"code":"BINARY_MISMATCH"}))
+                }
+                _ => {}
+            }
         }
         let manifest = &release.manifest;
         for key in &manifest.secrets {
@@ -435,6 +456,9 @@ pub fn prepare(store: &Store, mut task: Task, trial: Option<Definition>) -> Resu
             let revision = release.revision.clone();
             let digest = release.digest.clone();
             steps.push(Step {
+                fingerprint: None,
+                when: None,
+                parallel: None,
                 id: "main".into(),
                 release,
                 input: input.clone(),
@@ -449,6 +473,9 @@ pub fn prepare(store: &Store, mut task: Task, trial: Option<Definition>) -> Resu
             for spec in flow.steps {
                 let release = store.transaction(|db| flow::script(db, &spec.uses))?;
                 let mut step = Step {
+                    fingerprint: None,
+                    when: spec.when,
+                    parallel: spec.parallel,
                     id: spec.id,
                     release,
                     input: json!({}),
@@ -480,6 +507,14 @@ pub fn prepare(store: &Store, mut task: Task, trial: Option<Definition>) -> Resu
     };
     for step in &mut steps {
         step.preflight(store, &mut blockers)?;
+    }
+    let names = std::iter::once(&task.target)
+        .chain(std::iter::once(&revision))
+        .chain(steps.iter().map(|s| &s.release.revision));
+    for target in names.collect::<std::collections::BTreeSet<_>>() {
+        if super::command::disabled(store, target)? {
+            blockers.push(json!({"code":"TASK_DISABLED","target":target}));
+        }
     }
     Ok(Plan {
         task,

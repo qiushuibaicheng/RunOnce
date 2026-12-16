@@ -45,6 +45,44 @@ pub fn start(
     trial: Option<Definition>,
     request: &db::Mutation<'_>,
 ) -> Result<Value> {
+    start_checked(store, task, trial, request, None, None)
+}
+pub fn retry(store: &Store, req: &db::Mutation<'_>, id: &str, note: &str) -> Result<Value> {
+    ensure!(
+        !note.trim().is_empty() && note.len() <= 2048,
+        "REVIEW_NOTE_REQUIRED"
+    );
+    let old = store.run(id)?;
+    ensure!(
+        matches!(
+            old.outcome.as_deref(),
+            Some("failed" | "cancelled" | "interrupted")
+        ) && !old.revision.starts_with("trial:"),
+        "RETRY_PUBLISHED_FAILURE_ONLY"
+    );
+    ensure!(
+        old.detail["needsReview"] != true,
+        "RESOLVE_INTERRUPTION_FIRST"
+    );
+    ensure!(
+        !super::command::disabled(store, &old.target)?,
+        "TASK_DISABLED"
+    );
+    let task = Task {
+        target: old.revision,
+        input: Some(old.input),
+        repeat: Some(Repeat::default()),
+    };
+    start_checked(store, task, None, req, None, Some((id, note)))
+}
+pub fn start_checked(
+    store: &Store,
+    task: Task,
+    trial: Option<Definition>,
+    request: &db::Mutation<'_>,
+    signature: Option<&str>,
+    retry: Option<(&str, &str)>,
+) -> Result<Value> {
     let actor = request.actor;
     let key = request.key;
     let trial_doc = trial.as_ref().map(serde_json::to_string).transpose()?;
@@ -60,7 +98,14 @@ pub fn start(
         "PRECHECK_FAILED {}",
         json!(plan.blockers)
     );
+    if let Some(expected) = signature {
+        ensure!(
+            super::schedule::signature(&plan)? == expected,
+            "COMMAND_CHANGED review the schedule"
+        );
+    }
     let mut run = Run {
+        retry_of: retry.map(|(id, _)| id.to_owned()),
         run_id: Uuid::new_v4().to_string(),
         target: plan.task.target.clone(),
         revision: plan.revision.clone(),
@@ -98,6 +143,10 @@ pub fn start(
         }
         let mut payload = json!({"actor":actor,"key":key,"revision":run.revision,"digest":run.digest,
             "hostTarget":smp::TARGET,"input":run.input,"steps":run.steps,"resources":run.resources});
+        if let Some((id,note))=retry{
+            payload["retryOf"]=json!(id);
+            payload["reviewNote"]=json!(note);
+        }
         if plan.output.is_none() {
             payload["snapshot"] = json!(plan.steps[0].release.snapshot);
         }
@@ -227,6 +276,23 @@ fn claim_step(store: &Store, id: &str, round: u64, index: usize) -> Result<bool>
 }
 
 async fn run_steps(store: &Store, id: &str, round: u64, plan: &Plan) -> Result<()> {
+    let run = store.run(id)?;
+    for target in std::iter::once(&run.target)
+        .chain(std::iter::once(&plan.revision))
+        .chain(plan.steps.iter().map(|s| &s.release.revision))
+    {
+        ensure!(
+            !super::command::disabled(store, target)?,
+            "TASK_DISABLED {target}"
+        );
+    }
+    if plan
+        .steps
+        .iter()
+        .any(|s| s.parallel.is_some() || s.when.is_some())
+    {
+        return grouped(store, &run, plan).await;
+    }
     // A later round must never fall back to values from a previous round.
     let mut outputs = BTreeMap::new();
     for (index, step) in plan.steps.iter().enumerate() {
@@ -270,6 +336,134 @@ async fn run_steps(store: &Store, id: &str, round: u64, plan: &Plan) -> Result<(
         }
     }
     Ok(())
+}
+
+// Adjacent steps with the same group name read only earlier groups. Wait for all
+// started siblings before settling the round, even when one sibling fails.
+async fn grouped(store: &Store, run: &Run, plan: &Plan) -> Result<()> {
+    let id = run.run_id.as_str();
+    let mut outputs = BTreeMap::new();
+    let mut first = 0;
+    while first < plan.steps.len() {
+        let group = &plan.steps[first].parallel;
+        let mut end = first + 1;
+        while end < plan.steps.len() && group.is_some() && plan.steps[end].parallel == *group {
+            end += 1;
+        }
+        let mut ready = vec![];
+        for index in first..end {
+            let step = &plan.steps[index];
+            if let Some(condition) = &step.when {
+                let value = flow::bind(
+                    &smp::Binding::From {
+                        from: condition.from.clone(),
+                    },
+                    &run.input,
+                    &outputs,
+                )?;
+                if value != condition.equals {
+                    store.transaction(|db| {
+                        let mut state = db::load(db, id)?;
+                        state.step = Some(step.id.clone());
+                        state.steps[index].status = StepStatus::Skipped;
+                        db::write_run(
+                            db,
+                            &mut state,
+                            "step.skipped",
+                            json!({"reason":"condition"}),
+                        )
+                    })?;
+                    continue;
+                }
+            }
+            let input = step
+                .materialize(store, &outputs)
+                .with_context(|| format!("Input for {}", step.id))?;
+            ready.push((index, step.clone(), input));
+        }
+        let mut jobs = tokio::task::JoinSet::new();
+        for (index, step, input) in ready {
+            let s = store.clone();
+            let rid = id.to_owned();
+            let round = run.round;
+            jobs.spawn(async move {
+                let result = async {
+                    let allowed = s.transaction(|db| {
+                        let mut current = db::load(db, &rid)?;
+                        if current.stop_intent == Stop::Now {
+                            return Ok(false);
+                        }
+                        current.step = Some(step.id.clone());
+                        current.steps[index].status = StepStatus::Running;
+                        db::write_run(
+                            db,
+                            &mut current,
+                            "step.started",
+                            json!({"revision":step.release.revision,"digest":step.release.digest}),
+                        )?;
+                        Ok(true)
+                    })?;
+                    ensure!(allowed, "CANCELLED");
+                    let mut value = None;
+                    execute(&s, &rid, round, &step, input, |res| {
+                        value = Some(res);
+                        Ok(false)
+                    })
+                    .await?;
+                    value.context("Missing result")?
+                }
+                .await;
+                (index, step.id, result)
+            });
+        }
+        let mut failure = None;
+        let mut cleanup_failure = None;
+        while let Some(job) = jobs.join_next().await {
+            let (index, name, result) = job?;
+            store.transaction(|db|{
+                let mut current=db::load(db,id)?;
+                current.step=Some(name.clone());
+                current.steps[index].status=if current.stop_intent==Stop::Now{StepStatus::Cancelled}
+                    else if result.is_ok(){StepStatus::Succeeded}else{StepStatus::Failed};
+                let data=match &result{Ok(v)=>json!({"output":v}),Err(e)=>json!({"error":format!("{e:#}")})};
+                let frame=json!({"status":current.steps[index].status,"revision":current.steps[index].revision,"result":data});
+                db::write_run(db,&mut current,"step.result",frame)
+            })?;
+            match result {
+                Ok(value) => {
+                    outputs.insert(name, value);
+                }
+                Err(err) if err.is::<CleanupError>() => cleanup_failure = Some(err),
+                Err(err) => {
+                    failure.get_or_insert((name, err));
+                }
+            }
+        }
+        if let Some(err) = cleanup_failure {
+            return Err(err);
+        }
+        if let Some((name, err)) = failure {
+            return store.transaction(|db| {
+                let mut state = db::load(db, id)?;
+                state.step = Some(name);
+                finish_round(db, &mut state, Err(err))
+            });
+        }
+        if store.run(id)?.stop_intent == Stop::Now {
+            bail!("CANCELLED")
+        }
+        first = end;
+    }
+    let result = flow::select_output(
+        plan.output.as_ref().context("Flow output required")?,
+        &run.input,
+        &outputs,
+        plan.output_schema.as_ref(),
+    );
+    store.transaction(|db| {
+        let mut state = db::load(db, id)?;
+        finish_round(db, &mut state, result)
+    })
 }
 
 fn record_step(db: &rusqlite::Connection, run: &mut Run, result: &Result<Value>) -> Result<()> {
@@ -411,6 +605,7 @@ async fn exchange(
     key: &str,
     store: &Store,
     id: &str,
+    step: &str,
     secrets: &super::secrets::Secrets,
     mut cancel: watch::Receiver<bool>,
 ) -> Result<Value> {
@@ -448,8 +643,11 @@ async fn exchange(
             "artifact" => {
                 let store = store.clone();
                 let id = id.to_owned();
-                tokio::task::spawn_blocking(move || super::artifacts::register(&store, &id, msg))
-                    .await??;
+                let step = step.to_string();
+                tokio::task::spawn_blocking(move || {
+                    super::artifacts::register(&store, &id, &step, msg)
+                })
+                .await??;
             }
             "action.started" | "action.failed" | "action.succeeded" => {
                 store.transaction(|db| {
@@ -457,6 +655,7 @@ async fn exchange(
                     if kind == "action.started" {
                         ensure!(run.stop_intent != Stop::Now, "Cancelled")
                     }
+                    run.step = Some(step.into());
                     run.detail = msg.clone();
                     db::write_run(db, &mut run, kind, msg.clone())
                 })?;
@@ -464,6 +663,122 @@ async fn exchange(
             _ => bail!("Unknown SDK frame"),
         }
     }
+}
+
+async fn cleanup(group: &Group) -> Result<()> {
+    if !group.empty().map_err(|e| CleanupError(e.to_string()))? {
+        group.terminate().map_err(|e| CleanupError(e.to_string()))?;
+        for _ in 0..40 {
+            if group.empty().map_err(|e| CleanupError(e.to_string()))? {
+                break;
+            }
+            time::sleep(Duration::from_millis(50)).await;
+        }
+        if !group.empty().map_err(|e| CleanupError(e.to_string()))? {
+            return Err(CleanupError("Remaining processes".into()).into());
+        }
+    }
+    Ok(())
+}
+
+async fn plain(
+    store: &Store,
+    id: &str,
+    round: u64,
+    step: &Step,
+    input: Value,
+) -> Result<Result<Value>> {
+    let spec = step.release.command.as_ref().context("COMMAND_REQUIRED")?;
+    let fp = step.fingerprint.as_ref().context("COMMAND_UNCHECKED")?;
+    let secrets = super::secrets::Secrets::load(&step.release.manifest.secrets)?;
+    let invocation = spec.invocation(fp, &input, &secrets)?;
+    let mut process = Command::new(std::env::current_exe()?);
+    super::secrets::clear(process.as_std_mut());
+    process
+        .arg("--run-command")
+        .current_dir(&spec.cwd)
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    process.process_group(0);
+    #[cfg(windows)]
+    process.creation_flags(0x08000000);
+    let mut child = process.spawn()?;
+    let group = Group::attach(&child)?;
+    let stdout = tokio::spawn(capture(child.stdout.take().unwrap()));
+    let stderr = tokio::spawn(capture(child.stderr.take().unwrap()));
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(step.release.manifest.timeout_ms);
+    let mut stdin = child.stdin.take().unwrap();
+    let permitted=store.transaction(|db|{
+        let mut run=db::load(db,id)?;
+        if run.stop_intent==Stop::Now{return Ok(false)}
+        run.step=Some(step.id.clone());
+        db::write_run(db,&mut run,"command.started",json!({"fingerprint":fp,"cwd":spec.cwd,"changed":super::package::hash(fp)?!=step.release.source_digest}))?;
+        Ok(true)
+    })?;
+    if permitted {
+        stdin.write_all(&serde_json::to_vec(&invocation)?).await?;
+    }
+    drop(stdin);
+    let mut reason = None;
+    let status = loop {
+        tokio::select! {
+            status=child.wait()=>break status?,
+            _=time::sleep_until(deadline)=>reason=Some("TIMEOUT"),
+            _=time::sleep(Duration::from_millis(75))=>{
+                if store.run(id)?.stop_intent==Stop::Now{reason=Some("CANCELLED");}
+            }
+        }
+        if reason.is_some() {
+            group.terminate().map_err(|e| CleanupError(e.to_string()))?;
+            break time::timeout(Duration::from_secs(3), child.wait())
+                .await
+                .map_err(|e| CleanupError(e.to_string()))??;
+        }
+    };
+    cleanup(&group).await?;
+    let logs = time::timeout(Duration::from_secs(2), async {
+        tokio::join!(stdout, stderr)
+    })
+    .await
+    .map_err(|e| CleanupError(e.to_string()))?;
+    let mut payload = json!({"round":round,"step":step.id,"exit":status.code(),"durationMs":started.elapsed().as_millis() as u64,
+        "external":true,"reason":reason,"stdout":logs.0??,"stderr":logs.1??});
+    let output = (|| {
+        if let Some(reason) = reason {
+            bail!("{reason}")
+        }
+        ensure!(status.success(), "PROCESS_EXIT {status}");
+        let mut result = if spec.json_output {
+            ensure!(payload["stdout"]["truncated"] != true, "OUTPUT_TRUNCATED");
+            serde_json::from_str::<Value>(payload["stdout"]["text"].as_str().unwrap_or_default())
+                .context("INVALID_JSON_OUTPUT")?
+        } else {
+            json!({"exitCode":status.code(),"stdout":payload["stdout"]["text"],"truncated":payload["stdout"]["truncated"]})
+        };
+        secrets.redact(&mut result);
+        if !secrets.0.is_empty() && !spec.json_output {
+            result["stdout"] = json!("");
+        }
+        ensure!(
+            jsonschema::is_valid(&step.release.manifest.output_schema, &result),
+            "INVALID_OUTPUT"
+        );
+        Ok(result)
+    })();
+    if !secrets.0.is_empty() {
+        for key in ["stdout", "stderr"] {
+            payload[key] = json!({"text":"","redacted":true});
+        }
+    }
+    store.transaction(|db| {
+        db::event(db, Some(id), "process.exited", payload)?;
+        Ok(())
+    })?;
+    Ok(output)
 }
 
 async fn execute(
@@ -474,6 +789,10 @@ async fn execute(
     input: Value,
     on_result: impl FnOnce(Result<Value>) -> Result<bool>,
 ) -> Result<bool> {
+    if step.release.command.is_some() {
+        let output = plain(store, id, round, step, input).await?;
+        return on_result(output);
+    }
     let snapshot = store.home.join("snapshots").join(&step.release.snapshot);
     let exe = catalog::executable(&snapshot);
     ensure!(
@@ -506,7 +825,7 @@ async fn execute(
     let exchange = async {
         stdin.write_all(format!("{bootstrap}\n").as_bytes()).await?;
         drop(stdin);
-        exchange(listener, &key, store, id, &secrets, rx).await
+        exchange(listener, &key, store, id, &step.id, &secrets, rx).await
     };
     tokio::pin!(exchange);
     let mut result = None;
@@ -548,18 +867,7 @@ async fn execute(
         Ok(value)
     })();
     let recorded = on_result(business_result);
-    if !group.empty().map_err(|e| CleanupError(e.to_string()))? {
-        group.terminate().map_err(|e| CleanupError(e.to_string()))?;
-        for _ in 0..40 {
-            if group.empty().map_err(|e| CleanupError(e.to_string()))? {
-                break;
-            }
-            time::sleep(Duration::from_millis(50)).await;
-        }
-        if !group.empty().map_err(|e| CleanupError(e.to_string()))? {
-            return Err(CleanupError("Remaining processes".into()).into());
-        }
-    }
+    cleanup(&group).await?;
     let logs = time::timeout(Duration::from_secs(2), async {
         tokio::join!(stdout, stderr)
     })

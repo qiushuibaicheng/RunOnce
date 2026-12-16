@@ -440,6 +440,12 @@ impl Dashboard {
                         .child(text(code.to_owned(),12.,SUB))
                         .child(copy_button("copy-diagnosis",format!("{report:#}"),"复制诊断给 Agent")))
                     .child(text(format!("最近成功操作   {last}     ·     已确认写入 {writes} 次     ·     待核对 {unknown} 次     ·     文件 {files} 份"),13.,INK).truncate())
+                    .children(report["processes"].as_array().into_iter().flatten().map(|p|{
+                        let line=|key:&str|p[key]["text"].as_str().unwrap_or_default().trim();
+                        let output=if line("stderr").is_empty(){line("stdout")}else{line("stderr")};
+                        col().gap_1().child(text(format!("{}   ·   退出码 {}   ·   {} ms   ·   外部写入需另行核对",p["step"].as_str().unwrap_or("main"),p["exit"],p["durationMs"]),13.,INK))
+                            .child(text(output.chars().take(480).collect::<String>(),12.,SUB))
+                    }))
                     .when(needs,|d|d.child(text("请先检查目标文件或业务回执，再决定是否重新执行。",13.,INK))))
             })
             .child(
@@ -534,13 +540,29 @@ impl Dashboard {
             .children(self.presets.iter().enumerate().map(|(i, p)| {
                 let once = p.reference.clone();
                 let repeat = once.clone();
-                let is_example = p.title() == "daily-report";
+                let is_example = p.cwd.is_none() && p.title() == "daily-report";
                 let title = if is_example {
                     "日报归档与备份".to_owned()
+                } else if p.cwd.is_some() && !p.description.is_empty() {
+                    p.description.clone()
                 } else {
                     p.title().to_owned()
                 };
-                let params = if is_example {
+                let needs_args =
+                    p.cwd.is_some() && p.input.as_array().is_some_and(|a| !a.is_empty());
+                let params = if let Some(dir) = &p.cwd {
+                    let info = if needs_args {
+                        format!("需先用 smp save 设置参数 {}", p.input)
+                    } else {
+                        p.description.clone()
+                    };
+                    format!(
+                        "{}   ·   {}   ·   {}",
+                        info,
+                        dir,
+                        p.entry.as_deref().unwrap_or("可执行程序")
+                    )
+                } else if is_example {
                     "将示例日报归档，并按 SHA-256 校验第二份备份。相同内容只保留一份。".to_owned()
                 } else {
                     p.input.to_string()
@@ -586,7 +608,7 @@ impl Dashboard {
                                 Button::new(("start-preset", i))
                                     .label("按设定运行")
                                     .icon(IconName::Play)
-                                    .disabled(disabled || busy)
+                                    .disabled(disabled || busy || needs_args)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.request(
                                             Request::Start {
@@ -600,7 +622,7 @@ impl Dashboard {
                             .child(
                                 Button::new(("loop-preset", i))
                                     .label("每 10 秒循环")
-                                    .disabled(disabled || busy)
+                                    .disabled(disabled || busy || needs_args)
                                     .tooltip("立即运行，完成一轮后等待 10 秒，持续至手动停止或失败")
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.request(
@@ -624,6 +646,34 @@ impl Dashboard {
                 row()
                     .justify_between()
                     .child(text("快捷任务", 24., INK).font_weight(FontWeight::BOLD))
+                    .child(
+                        Button::new("add-script")
+                            .label("添加脚本")
+                            .disabled(disabled)
+                            .tooltip("选择一个或多个现有文件，只登记，不运行")
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                let dialog = cx.prompt_for_paths(PathPromptOptions {
+                                    files: true,
+                                    directories: false,
+                                    multiple: true,
+                                    prompt: Some("选择脚本".into()),
+                                });
+                                cx.spawn(async move |this, cx| {
+                                    let result = dialog.await;
+                                    let _ = this.update(cx, |this, cx| {
+                                        match result {
+                                            Ok(Ok(Some(files))) if !files.is_empty() => {
+                                                this.request(Request::Add(files), cx)
+                                            }
+                                            Ok(Err(e)) => this.error = Some(e.to_string()),
+                                            _ => {}
+                                        }
+                                        cx.notify();
+                                    });
+                                })
+                                .detach();
+                            })),
+                    )
                     .when(!example, |c| {
                         c.child(
                             Button::new("example")
@@ -642,7 +692,7 @@ impl Dashboard {
                     }),
             )
             .child(text(
-                "任务使用保存时的脚本版本与参数。运行中可在「运行记录」里查看进度和停止循环。",
+                "添加脚本会引用原文件。请仅运行可信代码，在「运行记录」中可查看进度和停止循环。",
                 14.,
                 SUB,
             ))
@@ -657,7 +707,7 @@ impl Dashboard {
                         .child(icon(IconName::Inbox, 27., TEAL))
                         .child(heading("还没有快捷任务"))
                         .child(text(
-                            "加载示例即可体验两步归档，也可以用 smp save 保存自己的任务。",
+                            "拖入已有脚本直接添加，或加载示例体验两步归档。",
                             14.,
                             SUB,
                         )),
@@ -738,6 +788,11 @@ impl Render for Dashboard {
                 .child(detail)
         };
         col()
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                if this.connected == Some(true) && !paths.paths().is_empty() {
+                    this.request(Request::Add(paths.paths().to_vec()), cx);
+                }
+            }))
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::keys))
             .size_full()

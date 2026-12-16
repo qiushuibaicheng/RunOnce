@@ -26,7 +26,22 @@ pub fn prepare(db: &Connection, mut flow: Flow) -> Result<Published> {
         jsonschema::validator_for(schema).map_err(|e| anyhow::anyhow!("INVALID_SCHEMA {e}"))?;
     }
     let mut schemas = BTreeMap::new();
+    let mut group = None;
+    let mut parallel = std::collections::BTreeSet::new();
+    let mut used = std::collections::BTreeSet::new();
+    let mut resources = std::collections::BTreeSet::new();
+    let mut before = BTreeMap::new();
     for step in &mut flow.steps {
+        if step.parallel != group {
+            group = step.parallel.clone();
+            parallel.clear();
+            resources.clear();
+            if let Some(name) = &group {
+                validate_name(name)?;
+                ensure!(used.insert(name.clone()), "NONCONTIGUOUS_GROUP {name}");
+                before = schemas.clone();
+            }
+        }
         validate_name(&step.id)?;
         ensure!(
             !step.id.contains('.'),
@@ -39,7 +54,30 @@ pub fn prepare(db: &Connection, mut flow: Flow) -> Result<Published> {
             step.id
         );
         let release = script(db, &step.uses).with_context(|| format!("Step {}", step.id))?;
-        validate_step(step, &release, &flow.input_schema, &schemas)
+        let visible = if group.is_some() {
+            parallel.insert(step.id.clone());
+            ensure!(parallel.len() <= 16, "PARALLEL_LIMIT");
+            for resource in &release.manifest.resources {
+                ensure!(
+                    resources.insert(resource.clone()),
+                    "PARALLEL_RESOURCE_CONFLICT {resource}"
+                );
+            }
+            &before
+        } else {
+            &schemas
+        };
+        if let Some(test) = &step.when {
+            check_binding(
+                &Binding::From {
+                    from: test.from.clone(),
+                },
+                &flow.input_schema,
+                visible,
+                None,
+            )?;
+        }
+        validate_step(step, &release, &flow.input_schema, visible)
             .with_context(|| format!("Step {}", step.id))?;
         step.uses = release.revision;
         schemas.insert(step.id.clone(), release.manifest.output_schema);

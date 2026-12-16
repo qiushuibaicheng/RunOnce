@@ -1,14 +1,17 @@
 mod artifacts;
 mod catalog;
+mod command;
 mod db;
 mod discovery;
 mod evidence;
 mod flow;
 mod group;
 mod package;
+mod recipe;
 mod release;
 mod resources;
 mod runner;
+mod schedule;
 mod secrets;
 
 use anyhow::{Context, Result, ensure};
@@ -41,6 +44,7 @@ struct Args {
 #[derive(Clone)]
 struct App {
     store: Store,
+    scheduling: Arc<Mutex<()>>,
     builds: Arc<Mutex<()>>,
     token: Arc<String>,
     instance: String,
@@ -177,6 +181,23 @@ fn submit(app: &App, operation: &str, actor: &str, key: &str, body: Value) -> Re
         return Ok(receipt);
     }
     match operation {
+        "schedules" | "unschedule" => schedule::update(app, &request, body),
+        "recipe" => recipe::export(store, field(&body, "target")?),
+        "recipes" => recipe::import(store, &request, body),
+        "retry" => runner::retry(
+            store,
+            &request,
+            field(&body, "runId")?,
+            field(&body, "note")?,
+        ),
+        "commands" => command::register(store, &request, body),
+        "remove" | "restore" => command::set_enabled(
+            store,
+            &request,
+            field(&body, "name")?,
+            operation == "restore",
+        ),
+        "rollback" => command::rollback(store, &request, field(&body, "revision")?),
         "resolutions" => {
             resources::resolve(store, field(&body, "runId")?, field(&body, "note")?, actor)
         }
@@ -223,6 +244,9 @@ fn submit(app: &App, operation: &str, actor: &str, key: &str, body: Value) -> Re
                 .iter()
                 .map(|s| {
                     json!({
+                        "kind":if s.release.command.is_some(){"command"}else{"sdk"},
+                        "when":s.when,"parallel":s.parallel,
+                        "entryChanged":s.fingerprint.as_ref().is_some_and(|fp|package::hash(fp).ok().as_ref()!=Some(&s.release.source_digest)),
                         "id":s.id,"revision":s.release.revision,"deferred":s.deferred_fields(), "resources":s.release.manifest.resources
                     })
                 })
@@ -335,8 +359,14 @@ async fn stop(
     )
 }
 
+fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--run-command")) {
+        return command::child();
+    }
+    serve()
+}
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn serve() -> Result<()> {
     let home = smp::data_dir(Args::parse().home)?;
     #[cfg(unix)]
     {
@@ -374,6 +404,7 @@ async fn main() -> Result<()> {
         instance: Uuid::new_v4().to_string(),
         store,
         token: Arc::new(token.clone()),
+        scheduling: Default::default(),
         builds: Default::default(),
     };
     let router = Router::new()
@@ -387,6 +418,16 @@ async fn main() -> Result<()> {
                 value["identity"] = json!("local_bearer");
                 Json(value)
             }),
+        )
+        .route(
+            "/v1/schedules",
+            get(|State(app): State<App>| async move { respond(schedule::list(&app.store)) })
+                .post(submit_request),
+        )
+        .route(
+            "/v1/commands",
+            get(|State(app): State<App>| async move { respond(command::list(&app.store)) })
+                .post(submit_request),
         )
         .route("/v1/search", get(search))
         .route("/v1/describe", get(describe))
@@ -421,7 +462,7 @@ async fn main() -> Result<()> {
         )
         .route("/v1/{operation}", post(submit_request))
         .layer(middleware::from_fn_with_state(app.clone(), authorize))
-        .with_state(app);
+        .with_state(app.clone());
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
     let port = listener.local_addr()?.port();
     ensure!(port != 0);
@@ -429,6 +470,7 @@ async fn main() -> Result<()> {
     serde_json::to_writer(&mut endpoint, &Endpoint { port, token })?;
     endpoint.persist(home.join("endpoint.json"))?;
     eprintln!("smpd listening on 127.0.0.1:{port} ({})", home.display());
+    tokio::spawn(schedule::run(app));
     axum::serve(listener, router)
         .with_graceful_shutdown(async move {
             let _ = signal.changed().await;

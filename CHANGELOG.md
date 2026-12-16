@@ -1,4 +1,19 @@
-# RunOnce v0.3.0
+# RunOnce v0.9.0
+
+Use an existing non-interactive command from your own project directory. Drag scripts into the desktop or register a command with `smp add`. The Rust SDK remains available for deeper instrumentation.
+
+- **0.4** added process execution, original file references, bounded logs, cancellation and entry-change detection.
+- **0.5** added directory previews and atomic registration, argument placeholders, schemas, environment overrides and interpreter selection.
+- **0.6** added aliases and opt-in MCP registration and management.
+- **0.7** added persistent single deadlines, intervals and file watches, conditional steps and parallel groups.
+- **0.8** added restricted MCP execution, pinned file checks, task disabling, configuration rollback and reviewed retries.
+- **0.9** added portable command recipes, custom interpreter mappings and cross-target checks.
+
+Upgrade by stopping active work and shutting down the old service before installing. Windows x64 MSI builds are unsigned. Reuse your existing data directory. Linux and macOS builds remain experimental.
+
+## Previous versions
+
+### RunOnce v0.3.0
 
 **Write a task once. Let RunOnce repeat it.** This first public release includes the 0.2 discovery work and 0.3 MCP integration.
 

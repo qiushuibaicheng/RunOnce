@@ -19,7 +19,14 @@ fn summary(db: &Connection, doc: &Value, include_schema: bool) -> Result<Value> 
     let (kind, spec) = if let Some(flow) = item.get("flow") {
         ("flow", flow)
     } else {
-        ("script", &item["manifest"])
+        (
+            if item.get("command").is_some() {
+                "command"
+            } else {
+                "script"
+            },
+            &item["manifest"],
+        )
     };
     let mut result = json!({
         "kind":if preset{"preset"}else{kind},
@@ -32,6 +39,10 @@ fn summary(db: &Connection, doc: &Value, include_schema: bool) -> Result<Value> 
         if let Some(note) = doc.get("description") {
             result["note"] = note.clone();
         }
+    }
+    if let Some(cmd) = item.get("command") {
+        result["aliases"] = cmd["aliases"].clone();
+        result["pinnedFiles"] = cmd["pin"].clone();
     }
     if include_schema {
         result["inputSchema"] = spec["inputSchema"].clone();
@@ -51,12 +62,34 @@ fn score(item: &Value, q: &str) -> usize {
     if name == q || name.split('@').next() == Some(q) {
         return 10000;
     }
-    let text = ["target", "revision", "description", "note"]
+    let mut text = ["target", "revision", "description", "note"]
         .iter()
         .filter_map(|k| item[k].as_str())
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase();
+    if let Some(aliases) = item["aliases"].as_array() {
+        for alias in aliases.iter().filter_map(Value::as_str) {
+            text.push(' ');
+            text.push_str(&alias.to_lowercase());
+        }
+    }
+    // Avoid matching an unrelated operation solely because its object is shared.
+    for verb in [
+        "删除",
+        "恢复",
+        "清空",
+        "移除",
+        "卸载",
+        "delete",
+        "restore",
+        "erase",
+        "uninstall",
+    ] {
+        if q.contains(verb) && !text.contains(verb) {
+            return 0;
+        }
+    }
     if text.contains(q) {
         return 1000;
     }
@@ -86,7 +119,7 @@ pub fn search(db: &Connection, query: &str, limit: usize) -> Result<Value> {
     ensure!((1..=50).contains(&limit), "Expected limit 1..50");
     ensure!(query.chars().count() <= 256, "Query too long");
     let query = query.trim().to_lowercase();
-    let mut stmt=db.prepare("SELECT doc FROM catalog c WHERE rev=(SELECT MAX(rev) FROM catalog WHERE name=c.name) ORDER BY name")?;
+    let mut stmt=db.prepare("SELECT doc FROM catalog c WHERE name NOT IN (SELECT name FROM disabled) AND rev=(SELECT MAX(rev) FROM catalog WHERE name=c.name) ORDER BY name")?;
     let mut results = vec![];
     for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
         let item = summary(db, &serde_json::from_str(&row?)?, false)?;

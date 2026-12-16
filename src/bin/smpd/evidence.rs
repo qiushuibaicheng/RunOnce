@@ -17,9 +17,11 @@ pub fn diagnosis(store: &Store, id: &str) -> Result<Value> {
         let mut completed=vec![];
         let mut last_success=Value::Null;
         let mut failure=Value::Null;
-        let mut pending:Option<Value>=None;
+        let mut pending=std::collections::BTreeMap::new();
         let mut last=Value::Null;
         let mut artifacts=vec![];
+        let mut processes=vec![];
+        let mut external=false;
         let mut latest=run.cursor;
         while let Some(row)=rows.next()? {
             let seq:i64=row.get(0)?;
@@ -29,14 +31,18 @@ pub fn diagnosis(store: &Store, id: &str) -> Result<Value> {
             let frame:Value=serde_json::from_str(&row.get::<_,String>(3)?)?;
             let data=&frame["data"];
             match kind.as_str() {
+                "command.started"=>external=true,
+                "process.exited" if frame["external"]==true=>{
+                    processes.push(frame);
+                }
                 "action.started"=>{
                     let entry=json!({"seq":seq,"at":at,"step":frame["step"],"action":data["action"],
                         "effect":data["effect"],"source":data["source"]});
                     last=entry.clone();
-                    pending=Some(entry);
+                    pending.insert(frame["step"].to_string(),entry);
                 }
                 "action.succeeded"|"action.failed"=>{
-                    let mut entry=pending.take().unwrap_or_else(||data.clone());
+                    let mut entry=pending.remove(&frame["step"].to_string()).unwrap_or_else(||data.clone());
                     entry["durationMs"]=json!(at.saturating_sub(entry["at"].as_u64().unwrap_or(at)));
                     entry["endSeq"]=json!(seq);
                     if kind=="action.succeeded"{
@@ -53,7 +59,7 @@ pub fn diagnosis(store: &Store, id: &str) -> Result<Value> {
                 _=>()
             }
         }
-        if let Some(entry)=pending && entry["effect"]=="write" {unknown.push(entry);}
+        for entry in pending.into_values(){if entry["effect"]=="write" {unknown.push(entry);}}
         let cause=if failure.is_null() {&last}else{&failure};
         let message=run.detail["error"].as_str().unwrap_or_default();
         let code=if run.outcome.as_deref()==Some("cancelled") {"CANCELLED"}
@@ -67,9 +73,10 @@ pub fn diagnosis(store: &Store, id: &str) -> Result<Value> {
             "action":cause["action"],"source":cause["source"],"detail":run.detail,
             "code":code,"firstFailure":failure,"lastSuccess":last_success,
             "previousRound":previous.map(|p|json!({"round":p["round"],"outcome":p["data"]["outcome"]})),
+            "processes":processes,"externalEffects":if external{"unknown"}else{"see_actions"},
             "unknownWrite":!unknown.is_empty(),"unknownWrites":unknown,"confirmedWrites":completed,
             "artifactIds":artifacts,"eventRange":[start,latest],"cursor":latest,
-            "needsReview":run.detail["needsReview"]==true || !unknown.is_empty(),
+            "needsReview":run.detail["needsReview"]==true || !unknown.is_empty() || (external && matches!(run.outcome.as_deref(),Some("failed"|"cancelled"|"interrupted"))),
             "blockedBy":run.blocked_by
         }))
     })

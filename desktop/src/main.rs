@@ -85,7 +85,7 @@ impl Dashboard {
                         self.list.filter = model::Filter::All;
                         self.list.selected = Some(id);
                     }
-                    Ok(None) => self.tasks = self.list.runs.is_empty(),
+                    Ok(None) => self.tasks = true,
                     Err(e) => self.error = Some(format!("{e:#}").chars().take(320).collect()),
                 }
             }

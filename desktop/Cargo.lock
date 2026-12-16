@@ -6396,7 +6396,7 @@ dependencies = [
 
 [[package]]
 name = "smp-client"
-version = "0.3.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "dirs 7.0.0",
@@ -6407,7 +6407,7 @@ dependencies = [
 
 [[package]]
 name = "smp-desktop"
-version = "0.3.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "async-channel",

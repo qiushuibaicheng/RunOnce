@@ -25,6 +25,8 @@ pub struct Store {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Box<super::command::Spec>>,
     pub manifest: Manifest,
     pub revision: String,
     pub host_target: String,
@@ -84,6 +86,8 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub blocked_by: Value,
     pub step: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<String>,
     pub run_id: String,
     pub target: String,
     pub revision: String,
@@ -199,6 +203,8 @@ impl Store {
         db.execute_batch("
         PRAGMA journal_mode=WAL;
         PRAGMA synchronous=FULL;
+        CREATE TABLE IF NOT EXISTS schedules(name TEXT PRIMARY KEY,doc TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS disabled(name TEXT PRIMARY KEY,at INTEGER);
         CREATE TABLE IF NOT EXISTS catalog(name TEXT,rev INTEGER,ref TEXT UNIQUE,doc TEXT,PRIMARY KEY(name,rev));
         CREATE TABLE IF NOT EXISTS bindings(name TEXT PRIMARY KEY,path TEXT);
         CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY,active INTEGER,doc TEXT);
@@ -280,7 +286,7 @@ impl Store {
 
     pub fn presets(&self) -> Result<Value> {
         self.transaction(|db|{
-            let mut q=db.prepare("SELECT doc FROM catalog c WHERE name LIKE 'preset:%' AND rev=(SELECT MAX(rev) FROM catalog WHERE name=c.name) ORDER BY name")?;
+            let mut q=db.prepare("SELECT doc FROM catalog c WHERE name LIKE 'preset:%' AND name NOT IN (SELECT name FROM disabled) AND rev=(SELECT MAX(rev) FROM catalog WHERE name=c.name) ORDER BY name")?;
             let mut items=Vec::new();
             for raw in q.query_map([],|r|r.get::<_,String>(0))?{
                 let v:Value=serde_json::from_str(&raw?)?;

@@ -15,24 +15,55 @@ from mcp.shared.exceptions import McpError
 from package import SUFFIX
 
 
-async def session(bins, data, readonly=False):
+async def session(bins, data, readonly=False, manage=False, restricted=False):
     config = StdioServerParameters(
         command=str(bins / ("runonce-mcp" + SUFFIX)),
-        args=["--home", str(data), "--start-service"] + (["--read-only"] if readonly else []),
+        args=["--home", str(data), "--start-service"] + (["--read-only"] if readonly else []) +
+             (["--manage"] if manage else []) + (["--allow-target", "agent.script@1"] if restricted else []),
         env={"PATH": str(bins), **{k: os.environ[k] for k in ("SYSTEMROOT", "TEMP", "TMP") if k in os.environ}},
     )
     async with stdio_client(config) as pipes, ClientSession(*pipes) as client:
         hello = await client.initialize()
         assert hello.serverInfo.name == "runonce"
         names = {tool.name for tool in (await client.list_tools()).tools}
-        assert len(names) == (8 if readonly else 10)
+        assert len(names) == (8 if readonly else 18 if manage else 10)
 
-        async def call(name, **args):
-            result = await client.call_tool(name, args)
+        async def call(tool_name, **args):
+            result = await client.call_tool(tool_name, args)
             assert not result.isError, result
             return json.loads(result.content[0].text)
 
         assert await call("active") == []
+        if restricted:
+            assert "register" not in names
+            blocked = await client.call_tool("start", {"target":"preset:daily-report@1", "key":"blocked-1"})
+            assert blocked.isError and "TARGET_NOT_ALLOWED" in blocked.content[0].text
+            receipt = await call("start", target="agent.script@1", key="allowed-1")
+            for _ in range(100):
+                result = await call("status", runId=receipt["runId"], full=True)
+                if result["phase"] == "ended":
+                    break
+                await asyncio.sleep(.1)
+            assert result["detail"]["output"]["stdout"].strip() == "agent"
+            return
+        if manage:
+            script = data.parent / "任务.py"
+            script.write_text("print('agent')", encoding="utf8")
+            args = {"name":"agent.script", "cwd":str(data.parent), "argv":[sys.executable, script.name],
+                    "aliases":["示范程序"],"key":"new-1"}
+            receipt = await call("register", **args)
+            assert receipt["revision"] == "agent.script@1" and await call("register", **args) == receipt
+            assert (await call("search", query="示范程序"))[0]["target"] == "agent.script@1"
+            task = {"target":"agent.script@1"}
+            assert (await call("save", name="demo", task=task, key="save-1"))["ref"] == "preset:demo@1"
+            await call("remove", name="agent.script", key="remove-1")
+            assert not (await call("check", target="preset:demo@1"))["ready"]
+            await call("restore", name="agent.script", key="restore-1")
+            assert (await call("rollback", revision="agent.script@1", key="rollback-1"))["revision"] == "agent.script@2"
+            await call("schedule", name="once", task=task, everyMs=60000, key="auto-1")
+            assert len(await call("schedules")) == 1
+            assert (await call("unschedule", name="once", key="auto-2"))["removed"]
+            return
         if readonly:
             assert names.isdisjoint({"start", "stop"})
             for tool in ("start", "stop"):
@@ -81,6 +112,8 @@ def test(bins):
         try:
             asyncio.run(session(bins, data))
             asyncio.run(session(bins, data, readonly=True))
+            asyncio.run(session(bins, data, manage=True))
+            asyncio.run(session(bins, data, restricted=True))
         finally:
             if (data / "endpoint.json").exists():
                 cli = [bins / ("smp" + SUFFIX), "--home", data, "--json"]

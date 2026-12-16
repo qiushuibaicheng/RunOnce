@@ -21,12 +21,18 @@ struct Options {
     /// Omit and reject start and stop.
     #[arg(long)]
     read_only: bool,
+    /// Trusted hosts only. Enables registration of arbitrary local programs.
+    #[arg(long, conflicts_with_all=["read_only","allow_target"])]
+    manage: bool,
+    /// Restrict start and stop to exact pinned targets (repeatable).
+    #[arg(long)]
+    allow_target: Vec<String>,
 }
 
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
 }
-fn tools(read_only: bool) -> Vec<Value> {
+fn tools(read_only: bool, manage: bool) -> Vec<Value> {
     let target = json!({"type":"string","pattern":"^(preset:)?[A-Za-z0-9][A-Za-z0-9._-]*@[1-9][0-9]*$","description":"Exact target returned by search"});
     let repeat = json!({"oneOf":[
         object(json!({"mode":{"const":"count"},"count":{"type":"integer","minimum":1},"delayMs":{"type":"integer","minimum":0}}),&["mode","count"]),
@@ -36,7 +42,18 @@ fn tools(read_only: bool) -> Vec<Value> {
     let id = object(json!({"runId":run}), &["runId"]);
     let mut list = Vec::new();
     let mut add = |name: &str, description: &str, schema: Value| {
-        let writes = matches!(name, "start" | "stop");
+        let writes = matches!(
+            name,
+            "start"
+                | "stop"
+                | "register"
+                | "save"
+                | "remove"
+                | "restore"
+                | "rollback"
+                | "schedule"
+                | "unschedule"
+        );
         if writes && read_only {
             return;
         }
@@ -61,6 +78,63 @@ fn tools(read_only: bool) -> Vec<Value> {
         "Preflight the exact task and review effective repeat settings and blockers before start.",
         object(task.clone(), &["target"]),
     );
+    if manage {
+        let name = json!({"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"});
+        let key = json!({"type":"string","pattern":"^[a-zA-Z0-9_.:-]{1,128}$"});
+        add(
+            "register",
+            "Register a trusted existing program without running it. Use absolute cwd and literal argv. Each {{param}} argument declares a string input. Set expected to the previous revision for updates.",
+            object(
+                json!({
+                    "name":name,"key":key,"description":{"type":"string"},"cwd":{"type":"string"},"argv":{"type":"array","minItems":1,"items":{"type":"string"}},
+                    "aliases":{"type":"array","items":{"type":"string"}},"entry":{"type":"string"},"jsonOutput":{"type":"boolean"},"pin":{"type":"boolean"},"expected":{"type":"integer","minimum":0},
+                    "timeoutMs":{"type":"integer","minimum":1}
+                }),
+                &["name", "key", "cwd", "argv"],
+            ),
+        );
+        add(
+            "save",
+            "Save a checked script or flow as a preset. Defaults to create-only.",
+            object(
+                json!({"name":name,"key":key,"description":{"type":"string"},"task":object(task.clone(),&["target"]),"expected":{"type":"integer","minimum":0}}),
+                &["name", "key", "task"],
+            ),
+        );
+        for op in ["remove", "restore"] {
+            add(
+                op,
+                "Disable or re-enable a local task without deleting files.",
+                object(
+                    json!({"name":{"type":"string"},"key":key}),
+                    &["name", "key"],
+                ),
+            );
+        }
+        add(
+            "schedule",
+            "Register a single Unix millisecond time (at), interval (everyMs), or absolute watched file (watch). Each firing runs once.",
+            object(
+                json!({"name":name,"task":object(task.clone(),&["target"]),"key":key,"at":{"type":"integer","minimum":0},"everyMs":{"type":"integer","minimum":500},"watch":{"type":"string"}}),
+                &["name", "task", "key"],
+            ),
+        );
+        add(
+            "unschedule",
+            "Remove a trigger. Running work is stopped separately.",
+            object(json!({"name":name,"key":key}), &["name", "key"]),
+        );
+        add(
+            "schedules",
+            "Inspect triggers and paused errors.",
+            object(json!({}), &[]),
+        );
+        add(
+            "rollback",
+            "Copy an old configuration into a new revision. External files are not reverted.",
+            object(json!({"revision":target,"key":key}), &["revision", "key"]),
+        );
+    }
     let mut start = task;
     start["key"] = json!({"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9._:-]+$","description":"Unique per user intent. Reuse only for an identical retry."});
     add(
@@ -127,7 +201,44 @@ impl Server {
             smp_client::launch(&self.home, &api)?;
         }
         let id = args["runId"].as_str().unwrap_or_default();
+        if !self.options.allow_target.is_empty() && matches!(name, "start" | "stop") {
+            let run;
+            let target = if name == "stop" {
+                run = api.get(&format!("runs/{id}"))?;
+                &run["target"]
+            } else {
+                &args["target"]
+            };
+            ensure!(
+                self.options
+                    .allow_target
+                    .iter()
+                    .any(|allowed| target == allowed.as_str()),
+                "TARGET_NOT_ALLOWED"
+            );
+        }
         let result = match name {
+            "register" => {
+                let cwd: PathBuf = serde_json::from_value(args["cwd"].take())?;
+                ensure!(cwd.is_absolute(), "ABSOLUTE_CWD_REQUIRED");
+                let argv: Vec<String> = serde_json::from_value(args["argv"].take())?;
+                let mut spec = smp_client::command_spec(&cwd, &argv)?;
+                for field in ["entry", "jsonOutput", "pin", "aliases"] {
+                    if let Some(v) = args.get(field) {
+                        spec[field] = v.clone();
+                    }
+                }
+                api.post("commands",json!({"name":args["name"],"command":spec,"description":args["description"].as_str().unwrap_or_default(),"expected":args["expected"].as_i64().unwrap_or(0),"timeoutMs":args["timeoutMs"]}))?
+            }
+            "save" => {
+                if args.get("expected").is_none() {
+                    args["expected"] = json!(0);
+                }
+                api.post("presets", args)?
+            }
+            "schedule" => api.post("schedules", args)?,
+            "schedules" => api.get("schedules")?,
+            "remove" | "restore" | "rollback" | "unschedule" => api.post(name, args)?,
             "search" => api.request(
                 "search",
                 None,
@@ -235,7 +346,7 @@ fn main() -> Result<()> {
     let home = smp::data_dir(options.home.take())?;
     let mut server = Server {
         home,
-        tools: tools(options.read_only),
+        tools: tools(options.read_only, options.manage),
         options,
         initialized: false,
         ready: false,

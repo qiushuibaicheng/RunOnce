@@ -9,6 +9,7 @@ pub enum Request {
     Inspect(String),
     Launch,
     Example,
+    Add(Vec<PathBuf>),
     Start { target: String, looping: bool },
     Stop { id: String, now: bool },
 }
@@ -37,6 +38,21 @@ fn stop(api: &Api, id: &str, now: bool) -> Result<Run> {
 fn submit(api: &Api, home: &std::path::Path, request: Request) -> Result<Option<String>> {
     match request {
         Request::Launch => launch(home, api)?,
+        Request::Add(files) => {
+            anyhow::ensure!(
+                files.iter().all(|f| f.is_file()
+                    && f.extension()
+                        .and_then(|e| e.to_str())
+                        .and_then(|e| smp_client::interpreter(&e.to_lowercase()))
+                        .is_some()),
+                "请选择可识别的脚本文件。其他文件可用 smp add 指定启动命令。"
+            );
+            let items = files
+                .iter()
+                .map(|path| smp_client::file_registration(path, "local"))
+                .collect::<Result<Vec<_>>>()?;
+            api.post("commands", json!(items))?;
+        }
         Request::Example => {
             api.post("example", json!({}))?;
         }
@@ -79,10 +95,13 @@ pub fn connect(home: PathBuf) -> (mpsc::Sender<Request>, async_channel::Receiver
                 break;
             }
             if online && std::time::Instant::now() >= next_catalog {
-                if let Ok(items) = api
-                    .get("presets")
-                    .and_then(|val| Ok(serde_json::from_value::<Vec<Preset>>(val)?))
-                    && updates.send_blocking(Update::Presets(items)).is_err()
+                if let Ok(items) = api.get("presets").and_then(|val| {
+                    let mut items = serde_json::from_value::<Vec<Preset>>(val)?;
+                    if let Ok(commands) = api.get("commands") {
+                        items.extend(serde_json::from_value::<Vec<Preset>>(commands)?);
+                    }
+                    Ok(items)
+                }) && updates.send_blocking(Update::Presets(items)).is_err()
                 {
                     break;
                 }

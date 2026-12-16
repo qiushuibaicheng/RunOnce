@@ -9,6 +9,10 @@ pub struct Preset {
     pub target: String,
     pub repeat: Option<Repeat>,
     pub input: Value,
+    #[serde(default)]
+    pub description: String,
+    pub cwd: Option<String>,
+    pub entry: Option<String>,
 }
 
 impl Preset {

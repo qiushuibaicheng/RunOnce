@@ -19,6 +19,8 @@ From the repository root with Python 3.10+ and the .NET 8 runtime, install the t
 
 ```powershell
 python -m pip install mcp==1.30.0
+cargo build --locked --bins -p smp
+python tools/test_commands.py target/debug
 python tools/package.py
 python tools/windows.py
 ```
@@ -26,3 +28,5 @@ python tools/windows.py
 The first script builds a portable staging archive, checks local paths including the embedded binary, collects crate notices and runs a no-Cargo smoke test. The second downloads checksum-pinned WiX, builds and extracts the per-user MSI, checks hashes, runs the smoke test again and drives all MCP tools with the official Python client. To repeat the SDK test alone, use `python tools/test_mcp.py <extracted-bin-directory>`. Review third-party notices and any missing upstream licenses when updating lockfiles. Supplemental notices in `tools/licenses` cover workspace packages whose crates omit license files. Use only the Windows x64 MSI and its checksum as release assets.
 
 For changes affecting execution, add a public-interface test, including any error or recovery path. Describe the observed result and OS in your pull request. Exclude run data and local logs. Contributions are under the MIT license.
+
+The native command test uses throwaway data directories. It covers registration, digest drift, parameters, cancellation, command recipes, scheduling across service restarts and a two-way parallel barrier. On a clean test account, run `python tools/test_install.py <path-to-msi>` to verify the installed files and cleanup. The test refuses to overwrite an existing installation.

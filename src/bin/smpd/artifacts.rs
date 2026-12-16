@@ -19,7 +19,7 @@ fn authorized(store: &Store, path: &Path) -> Result<bool> {
     }))
 }
 
-pub fn register(store: &Store, run_id: &str, frame: Value) -> Result<()> {
+pub fn register(store: &Store, run_id: &str, step: &str, frame: Value) -> Result<()> {
     let id = frame["artifactId"]
         .as_str()
         .context("Missing artifact ID")?;
@@ -38,6 +38,7 @@ pub fn register(store: &Store, run_id: &str, frame: Value) -> Result<()> {
     let size = path.metadata()?.len();
     store.transaction(|db|{
         let mut run=db::load(db,run_id)?;
+        run.step=Some(step.into());
         ensure!(matches!(run.phase,db::Phase::Running),"STALE_ARTIFACT");
         let doc=json!({"artifactId":id,"name":name,"runId":run_id,"step":run.step,"round":run.round,"at":db::now(),"size":size,"path":path,"sha256":digest});
         db.execute("INSERT INTO artifacts VALUES(?,?,?)",params![id,run_id,doc.to_string()])?;

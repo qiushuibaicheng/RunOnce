@@ -37,6 +37,8 @@ def main(msi):
             verify(bins, msi)
             smoke(bins, data)
             test(bins)
+            from test_commands import run as test_commands
+            test_commands(bins)
         finally:
             run("/x")
         assert not link.exists() and not bins.exists()

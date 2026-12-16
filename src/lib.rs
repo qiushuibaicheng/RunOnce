@@ -106,7 +106,18 @@ pub enum Binding {
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
+pub struct Condition {
+    pub from: String,
+    pub equals: Value,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct FlowStep {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Condition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallel: Option<String>,
     pub id: String,
     pub uses: String,
     #[serde(default)]
@@ -129,11 +140,11 @@ pub struct Flow {
 pub fn capabilities() -> Value {
     json!({
         "product":"RunOnce","mcp":"runonce-mcp --start-service","version": VERSION, "protocol": 1, "hostTarget":TARGET,
-        "commands": ["capabilities","shutdown","init","bind","try","publish","catalog","search","save","check","start",
+        "commands": ["retry","recipe","install-recipe","schedule","schedules","unschedule","commands","add","scan","remove","restore","rollback","capabilities","shutdown","init","bind","try","publish","catalog","search","save","check","start",
                      "history","active","status","stop","events","diagnose","watch","source","resolve","export","import","example","presets","artifacts","artifact","storage","prune"],
         "api":{"base":"/v1","auth":"Bearer from SMP_HOME/endpoint.json","actor":"X-SMP-Actor","requestKey":"Idempotency-Key",
-            "get":["capabilities","catalog?q=…","search?q=…&limit=8","describe?target=…","presets","runs?active=true","runs/{id}","runs/{id}/diagnosis","runs/{id}/artifacts","artifacts/{id}","runs/{id}/source?file=src/main.rs","events?after=0&runId=…","storage"],
-            "post":["bindings","releases","trials","presets","checks","exports","imports","runs","runs/{id}/stop","resolutions","example","prune","shutdown"]},
+            "get":["schedules","commands","capabilities","catalog?q=…","search?q=…&limit=8","describe?target=…","presets","runs?active=true","runs/{id}","runs/{id}/diagnosis","runs/{id}/artifacts","artifacts/{id}","runs/{id}/source?file=src/main.rs","events?after=0&runId=…","storage"],
+            "post":["retry","recipe","recipes","schedules","unschedule","commands","remove","restore","rollback","bindings","releases","trials","presets","checks","exports","imports","runs","runs/{id}/stop","resolutions","example","prune","shutdown"]},
         "taskSchema":{"type":"object","additionalProperties":false,"required":["target"],"properties":{"target":{"type":"string"},"input":{},"repeat":{"type":"object","required":["mode"]}}},
         "runExample":{"target":"preset:daily-report","repeat":{"mode":"until_stopped","delayMs":10000}},
         "handoff":["smp active --json","smp status <id> --json","smp stop <id>","smp diagnose <id> --json","smp events <id> --after <cursor> --json"],

@@ -42,6 +42,7 @@ pub fn source_digest(path: &Path) -> Result<String> {
 }
 
 pub fn verify(store: &Store, s: &Release) -> Result<()> {
+    ensure!(s.command.is_none(), "EXTERNAL_COMMAND_USE_RECIPE");
     let root = store.home.join("snapshots").join(&s.snapshot);
     ensure!(
         catalog::digest(&catalog::executable(&root))? == s.digest,
@@ -66,7 +67,7 @@ use smp::{TARGET, Task, validate_name};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-fn portable(v: &Value) -> Result<()> {
+pub fn portable(v: &Value) -> Result<()> {
     match v {
         Value::Object(obj) => {
             for (key, value) in obj {
@@ -299,6 +300,7 @@ pub fn import(
     let mut staged = vec![];
     for entry in scripts {
         let mut s: Release = serde_json::from_value(entry["spec"].take())?;
+        ensure!(s.command.is_none(), "INVALID_PACKAGE_COMMAND");
         ensure!(split(&s.revision)?.0 == s.manifest.name, "SCRIPT_MISMATCH");
         if flow_doc.is_null() {
             target = s.revision.clone()

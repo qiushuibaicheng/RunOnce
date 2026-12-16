@@ -4,9 +4,27 @@
 
 [简体中文](./README.zh-CN.md) · [Windows x64 installer](https://github.com/qiushuibaicheng/RunOnce/releases/latest) · [Agent Skill](./skills/runonce/SKILL.md) · [Release notes](./CHANGELOG.md)
 
-RunOnce turns trusted Rust scripts and ordered flows into versioned local tasks. Agents can discover a saved preset, check it, start it and verify the result. Users can see who started a run, what step is running and how to stop the loop. The local service keeps working when the agent disconnects.
+RunOnce turns existing command lines, optional Rust SDK programs and flows into versioned local tasks. Agents can discover a saved preset, check it, start it and verify the result. Users can see who started a run, what step is running and how to stop the loop. The local service keeps working when the agent disconnects.
+
+## Bring an existing script
+
+Start `smpd` or the desktop service. Use **添加脚本** or drop files onto the connected desktop window. For custom commands use `smp` from the install directory or your PATH. With an existing Python script in your project folder, run the following.
+
+```sh
+smp add report --alias "monthly report" -- python report.py
+smp check report
+smp start report --wait --brief
+```
+
+Registration stores a launch configuration. No project conversion, compiler or SDK is required. Specify the actual interpreter and working directory when needed. `smp scan .` previews a directory, `--apply` registers the batch. Add an interpreter mapping with `--runtime lua=lua`.
+
+- Use `smp add by-region -- python report.py --region '{{region}}'` for a string parameter. Pass a JSON object via `--input file.json` to check or start. Use `--json-output` to parse a bounded JSON stdout result.
+- A revision records configuration. The next manual start reads the current file. Add `--pin` to require matching executable and entry hashes. Use `--entry` for complex interpreter flags. Review external writes independently of exit status.
+- Use `smp schedule hourly report --every-ms 3600000`, `smp schedules` and `smp unschedule hourly` to manage recurring tasks. Also available are Unix millisecond deadlines (`--at`) and single-file watches (`--watch`). The service must be running.
+- Flows accept a `when` equality condition and named `parallel` groups with a barrier. See [the operator guide](./使用说明.md) for examples, command recipe migration, rollback, diagnostics and reviewed retries.
 
 ## Try the included task
+
 
 Install the unsigned Windows x64 MSI after checking its SHA-256. Open **RunOnce** from Start. Click **启动本地服务** → **快捷任务** → **加载日报示例** → **按设定运行**. The Chinese desktop UI shows two steps. The first archives a sample report and the second verifies its digest before writing a backup. Repeating unchanged input reuses the files. The sample needs no Rust installation.
 
@@ -45,11 +63,13 @@ Try asking the agent to find the daily-report preset, run it once and verify bot
 | `start`, `active`, `status`, `stop` | Submit with a unique retry key, observe progress and control loops |
 | `diagnose`, `artifacts`, `artifact` | Locate failed operations and verify current file digests |
 
+The default tool set manages runs. Limit starts and stops with repeatable `--allow-target report@1`. For trusted hosts with full command execution authority, `--manage` adds registration, presets, restoration, rollback and scheduling. Never grant this flag to an untrusted host.
+
 A preset can include loop settings. Send `"repeat":{"mode":"count","count":1,"delayMs":0}` for a single run. Retry a lost start response with the **same** key and arguments. Use a new key for a new intent.
 
 ## Author and operate
 
-Install Rust and native build tools to write new scripts. `smp init` scaffolds the SDK and manifest. Use `smp try` with safe inputs, `smp publish --from-run <id>` to promote a successful snapshot and `smp save` to name a reusable preset. See the [Chinese operator guide](./使用说明.md) and [build instructions](./CONTRIBUTING.md).
+Install Rust and native build tools only for Rust SDK projects. `smp init` scaffolds the SDK and manifest. Use `smp try` with safe inputs, `smp publish --from-run <id>` to promote a successful snapshot and `smp save` to name a reusable preset. See the [Chinese operator guide](./使用说明.md) and [build instructions](./CONTRIBUTING.md).
 
 Only run trusted code. Scripts have your OS account's permissions. Read [Security](./SECURITY.md). Existing SMP users keep the same CLI, service and `SMP_HOME`. Stop active work and shut down the old service before upgrading. Uninstall leaves local data intact.
 

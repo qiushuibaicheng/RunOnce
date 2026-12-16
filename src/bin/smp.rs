@@ -59,6 +59,108 @@ enum Action {
     },
     /// 导入发行包附带的日报归档与备份示例
     Example,
+    /// 原样登记命令。例 smp add report -- python report.py
+    Add {
+        name: String,
+        #[arg(long)]
+        cwd: Option<PathBuf>,
+        #[arg(long, default_value = "")]
+        description: String,
+        /// 检索别名，可重复
+        #[arg(long = "alias")]
+        aliases: Vec<String>,
+        #[arg(long)]
+        input_schema: Option<PathBuf>,
+        #[arg(long)]
+        output_schema: Option<PathBuf>,
+        /// 声明需要跟踪的入口文件
+        #[arg(long)]
+        entry: Option<PathBuf>,
+        /// 只继承必要的系统环境和显式配置的变量
+        #[arg(long)]
+        clean_env: bool,
+        /// 普通环境变量 KEY=VALUE，敏感值请改用 --secret
+        #[arg(long = "env")]
+        environment: Vec<String>,
+        #[arg(long = "secret")]
+        secrets: Vec<String>,
+        #[arg(long = "resource")]
+        resources: Vec<String>,
+        #[arg(long)]
+        timeout_ms: Option<u64>,
+        /// 将 stdout 解析为 JSON
+        #[arg(long)]
+        json_output: bool,
+        /// 入口或解释器内容发生变化后禁止再次执行
+        #[arg(long)]
+        pin: bool,
+        #[arg(long)]
+        expected: Option<i64>,
+        #[arg(last=true,required=true,num_args=1..)]
+        argv: Vec<String>,
+    },
+    /// 定时或文件变化触发。每次执行一轮，按本地服务时间调度
+    #[command(group(clap::ArgGroup::new("trigger").required(true).args(["every_ms","at","watch"])))]
+    Schedule {
+        name: String,
+        target: String,
+        #[arg(long)]
+        every_ms: Option<u64>,
+        /// Unix 时间戳（毫秒）
+        #[arg(long)]
+        at: Option<u64>,
+        #[arg(long)]
+        watch: Option<PathBuf>,
+        #[arg(long)]
+        input: Option<PathBuf>,
+    },
+    /// 查看触发器、最近运行和错误
+    Schedules,
+    /// 删除触发器，已开始的任务单独停止
+    Unschedule { name: String },
+    /// 列出可用的外部命令
+    Commands,
+    /// 迁移外部命令配置，不打包用户文件
+    Recipe {
+        target: String,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
+    /// 在本机目录中登记可信的命令配置
+    InstallRecipe {
+        file: PathBuf,
+        #[arg(long)]
+        cwd: PathBuf,
+        #[arg(long)]
+        program: Option<String>,
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// 已核查历史写入后重新执行一次
+    Retry {
+        id: String,
+        #[arg(long)]
+        note: String,
+        #[arg(long)]
+        wait: bool,
+    },
+    /// 预览目录中的脚本。--apply 批量登记，绝不自动执行
+    Scan {
+        directory: PathBuf,
+        #[arg(long)]
+        apply: bool,
+        #[arg(long, default_value = "local")]
+        prefix: String,
+        /// 自定义扩展名与解释器映射，例如 lua=lua，可重复
+        #[arg(long = "runtime")]
+        runtimes: Vec<String>,
+    },
+    /// 禁用并隐藏任务，保留文件和历史
+    Remove { name: String },
+    /// 恢复被禁用的任务
+    Restore { name: String },
+    /// 把指定的历史配置复制为新修订
+    Rollback { revision: String },
     /// 查看所有快捷任务的最新修订
     Presets,
     /// 绑定本机已有目录
@@ -340,6 +442,101 @@ fn run(cli: Cli) -> Result<(Value, bool)> {
     let mut wait_for_run = false;
     let value = match cli.command {
         Action::Init { .. } => unreachable!(),
+        Action::Add {
+            name,
+            cwd,
+            description,
+            entry,
+            environment,
+            clean_env,
+            aliases,input_schema,output_schema,
+            secrets,
+            resources,
+            timeout_ms,
+            json_output,
+            pin,
+            expected,
+            argv,
+        } => {
+            let cwd = match cwd {
+                Some(path) => std::path::absolute(path)?,
+                None => std::env::current_dir()?,
+            };
+            let mut spec = smp_client::command_spec(&cwd, &argv)?;
+            if let Some(entry) = entry {
+                spec["entry"] = json!(entry);
+            }
+            spec["env"] = json!({});
+            spec["cleanEnv"]=json!(clean_env);
+            for pair in environment {
+                let (k, v) = pair.split_once('=').context("Expected KEY=VALUE")?;
+                spec["env"][k] = json!(v);
+            }
+            spec["aliases"]=json!(aliases);
+            spec["jsonOutput"] = json!(json_output);
+            spec["pin"] = json!(pin);
+            api.post("commands",json!({"name":name,"description":description,"command":spec,
+                "secrets":secrets,"resources":resources,"timeoutMs":timeout_ms,"expected":expected,"inputSchema":read_input(input_schema)?,"outputSchema":read_input(output_schema)?}))?
+        }
+        Action::Schedules=>api.get("schedules")?,
+        Action::Unschedule{name}=>api.post("unschedule",json!({"name":name}))?,
+        Action::Schedule{name,target,every_ms,at,watch,input}=>api.post("schedules",json!({
+            "name":name,"task":{"target":target,"input":read_input(input)?},"everyMs":every_ms,"at":at,
+            "watch":watch.map(std::path::absolute).transpose()?
+        }))?,
+        Action::Commands=>api.get("commands")?,
+        Action::Recipe{target,output}=>{
+            let data=api.post("recipe",json!({"target":target}))?;
+            let mut file=fs::File::create_new(&output)?;
+            serde_json::to_writer_pretty(&mut file,&data)?;
+            json!({"file":output,"digest":data["digest"]})
+        }
+        Action::InstallRecipe{file,cwd,program,name}=>{
+            let data=read_input(Some(file))?.context("Missing recipe")?;
+            api.post("recipes",json!({"file":data,"cwd":std::path::absolute(cwd)?,"program":program,"name":name}))?
+        }
+        Action::Retry{id,note,wait}=>{
+            wait_for_run=wait;
+            api.post("retry",json!({"runId":id,"note":note}))?
+        }
+        Action::Scan {
+            directory,
+            apply,
+            prefix,runtimes,
+        } => {
+            let mut adapters=std::collections::BTreeMap::new();
+            for item in &runtimes{
+                let (ext,program)=item.split_once('=').context("Expected extension=program")?;
+                ensure!(!ext.is_empty()&&!program.is_empty(),"Missing extension or program");
+                adapters.insert(ext.trim_start_matches('.').to_lowercase(),program);
+            }
+            let cwd = std::path::absolute(directory)?;
+            let mut paths = fs::read_dir(&cwd)?.collect::<std::io::Result<Vec<_>>>()?;
+            paths.sort_by_key(|item| item.file_name());
+            let mut items = vec![];
+            for item in paths {
+                let path = item.path();
+                if !item.file_type()?.is_file(){continue;}
+                let ext=path.extension().and_then(|e|e.to_str()).unwrap_or_default().to_lowercase();
+                if let Some(program)=adapters.get(&ext){
+                    let mut doc=smp_client::file_registration(&path,&prefix)?;
+                    let entry=path.file_name().and_then(|s|s.to_str()).context("Invalid filename")?;
+                    doc["command"]=smp_client::command_spec(&cwd,&[program.to_string(),entry.to_owned()])?;
+                    doc["command"]["entry"]=json!(entry);
+                    items.push(doc);
+                }else if smp_client::interpreter(&ext).is_some(){
+                    items.push(smp_client::file_registration(&path,&prefix)?);
+                }
+            }
+            if apply && !items.is_empty() {
+                api.post("commands", json!(items))?
+            } else {
+                Value::Array(items)
+            }
+        }
+        Action::Remove { name } => api.post("remove", json!({"name":name}))?,
+        Action::Restore { name } => api.post("restore", json!({"name":name}))?,
+        Action::Rollback { revision } => api.post("rollback", json!({"revision":revision}))?,
         Action::Example => api.post("example", json!({}))?,
         Action::Presets => api.get("presets")?,
         Action::Shutdown => api.post("shutdown", json!({}))?,
