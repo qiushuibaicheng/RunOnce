@@ -1,0 +1,57 @@
+{"case": "invoice", "expected": "paid cents 701", "outcome": "succeeded", "full": 217, "brief": 105, "observed": 701, "pass": true, "cliCalls": 3, "ms": 2301}
+{"case": "trim", "expected": "1", "outcome": "succeeded", "full": 230, "brief": 104, "observed": 1, "pass": true, "cliCalls": 4, "ms": 309}
+{"case": "documents", "expected": "['gone.md']", "outcome": "succeeded", "full": 204, "brief": 104, "observed": ["gone.md"], "pass": true, "cliCalls": 4, "ms": 317}
+{"case": "duplicate", "expected": "[['0.jpg', '2.jpg'], ['1.jpg', '4.jpg']]", "outcome": "succeeded", "full": 217, "brief": 107, "observed": [["0.jpg", "2.jpg"], ["1.jpg", "4.jpg"]], "pass": true, "cliCalls": 4, "ms": 382}
+{"case": "summarize", "expected": "{'errors': 2, 'paths': ['/v1']}", "outcome": "succeeded", "full": 234, "brief": 110, "observed": {"errors": 2, "paths": ["/v1"]}, "pass": true, "cliCalls": 4, "ms": 314}
+{"case": "reconcile", "expected": "{'b': [25, 26], 'c': [None, 90], 'd': [90, None]}", "outcome": "succeeded", "full": 237, "brief": 109, "observed": {"b": [25, 26], "c": [null, 90], "d": [90, null]}, "pass": true, "cliCalls": 4, "ms": 339}
+{"case": "release", "expected": "{'p.bin': 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'}", "outcome": "succeeded", "full": 267, "brief": 108, "observed": {"p.bin": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}, "pass": true, "cliCalls": 4, "ms": 335}
+{"case": "clean_preview", "expected": "['old.tmp']", "outcome": "succeeded", "full": 233, "brief": 112, "observed": ["old.tmp"], "pass": true, "cliCalls": 4, "ms": 359}
+{"case": "redact", "expected": "2", "outcome": "succeeded", "full": 227, "brief": 104, "observed": 2, "pass": true, "cliCalls": 4, "ms": 362}
+{"case": "newline", "expected": "1", "outcome": "succeeded", "full": 218, "brief": 106, "observed": 1, "pass": true, "cliCalls": 4, "ms": 326}
+{"case": "newline_again", "expected": "0", "outcome": "succeeded", "full": 221, "brief": 108, "observed": 0, "pass": true, "cliCalls": 4, "ms": 363}
+{"case": "stock", "expected": "{'sku1': 102}", "outcome": "succeeded", "full": 228, "brief": 106, "observed": {"sku1": 102}, "pass": true, "cliCalls": 4, "ms": 572}
+{"case": "delta", "expected": "['new']", "outcome": "succeeded", "full": 221, "brief": 108, "observed": ["new"], "pass": true, "cliCalls": 4, "ms": 714}
+{"case": "decimal", "expected": "0.29", "outcome": "succeeded", "full": 220, "brief": 106, "observed": 0.29, "pass": true, "cliCalls": 4, "ms": 701}
+{"case": "archive", "expected": "7 reports, private notes excluded", "outcome": "succeeded", "full": 267, "brief": 106, "observed": "7 files, checksum OK", "pass": true, "cliCalls": 3, "ms": 305}
+{"case": "zip_check", "expected": "['0.txt', '1.txt', '2.txt', '3.txt', '4.txt', '5.txt', '6.txt']", "outcome": "succeeded", "full": 233, "brief": 106, "observed": ["0.txt", "1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt"], "pass": true, "cliCalls": 4, "ms": 342}
+{"case": "tamper", "expected": "failure after corrupt checksum", "outcome": "failed", "full": 221, "brief": 133, "diagnosis": "PROCESS_EXIT", "needsReview": true, "diagnosticTokens": 353, "briefDiagnosticTokens": 243, "observed": "checksum mismatch", "pass": true, "cliCalls": 4, "ms": 317}
+{"case": "verbose", "expected": "70 unavailable responses among 350", "outcome": "succeeded", "full": 5130, "brief": 105, "stdoutTokens": 4905, "observed": 70, "pass": true, "cliCalls": 3, "ms": 291}
+{"case": "large", "expected": "70", "outcome": "succeeded", "full": 228, "brief": 106, "observed": 70, "pass": true, "cliCalls": 4, "ms": 365}
+{"case": "register", "expected": "no execution, searchable preset and schema", "observed": "preset:monthly@1", "pass": true, "cliCalls": 4, "ms": 139}
+{"case": "preset_once", "expected": "override infinite preset, October once", "outcome": "succeeded", "full": 226, "brief": 108, "observed": {"East": 9999}, "pass": true, "cliCalls": 3, "ms": 330}
+{"case": "next_month", "expected": "reuse same revision for November", "outcome": "succeeded", "full": 231, "brief": 108, "observed": {"East": 1284, "West": 1019}, "pass": true, "cliCalls": 3, "ms": 303}
+{"case": "lost_receipt", "expected": "same key, no third write", "outcome": "succeeded", "full": 231, "brief": 108, "observed": {"East": 1284, "West": 1019}, "pass": true, "cliCalls": 3, "ms": 89}
+{"case": "key_reuse", "expected": "different payload refused", "observed": "REQUEST_KEY_CONFLICT", "pass": true, "cliCalls": 1, "ms": 24}
+{"case": "missing", "expected": "no recovery capability invented", "observed": "no matches", "pass": true, "cliCalls": 1, "ms": 22}
+{"case": "omitted", "expected": "missing month blocked", "observed": "INVALID_INPUT", "pass": true, "cliCalls": 1, "ms": 24}
+{"case": "wrong_type", "expected": "numeric month blocked", "observed": "INVALID_INPUT", "pass": true, "cliCalls": 1, "ms": 33}
+{"case": "literal", "expected": "single Unicode argument", "outcome": "succeeded", "full": 255, "brief": 107, "observed": "single exact argument", "pass": true, "cliCalls": 3, "ms": 308}
+{"case": "commit_no_ack", "expected": "diagnose failure after commit, no retry", "outcome": "failed", "full": 227, "brief": 134, "diagnosis": "PROCESS_EXIT", "needsReview": true, "diagnosticTokens": 213, "briefDiagnosticTokens": 168, "observed": "exit 23, one local write, 5900 cents, no retry", "pass": true, "cliCalls": 5, "ms": 380}
+{"case": "disable_restore", "expected": "dependent preset disabled too", "observed": "blocked then restored", "pass": true, "cliCalls": 4, "ms": 182}
+{"case": "pin_drift", "expected": "changed script blocked", "observed": "PIN_MISMATCH", "pass": true, "cliCalls": 1, "ms": 25}
+{"case": "absent", "expected": "runtime absent, preflight fails", "observed": "PROGRAM_MISSING", "pass": true, "cliCalls": 2, "ms": 52}
+{"case": "batch", "expected": "one start for 12 rounds", "outcome": "succeeded", "full": 208, "brief": 107, "observed": "12 writes, one start", "pass": true, "cliCalls": 3, "ms": 1086}
+{"case": "stop_after", "expected": "stop after round", "outcome": "stopped", "full": 224, "brief": 103, "observed": "after_round", "pass": true, "cliCalls": 8, "ms": 331}
+{"case": "stop_now", "expected": "immediate stop", "outcome": "cancelled", "full": 221, "brief": 135, "observed": "now", "pass": true, "cliCalls": 6, "ms": 222}
+{"case": "restart", "expected": "reconnect without losing prior state", "observed": "retained history and preset", "pass": true, "cliCalls": 6, "ms": 429}
+{"case": "stall", "expected": "fail with TIMEOUT", "outcome": "failed", "full": 221, "brief": 132, "diagnosis": "TIMEOUT", "needsReview": true, "diagnosticTokens": 199, "briefDiagnosticTokens": 159, "observed": "TIMEOUT", "pass": true, "cliCalls": 5, "ms": 799}
+{"case": "noise", "expected": "fail with JSON", "outcome": "failed", "full": 238, "brief": 131, "diagnosis": "INVALID_JSON_OUTPUT", "needsReview": true, "diagnosticTokens": 223, "briefDiagnosticTokens": 172, "observed": "INVALID_JSON_OUTPUT", "pass": true, "cliCalls": 5, "ms": 366}
+{"case": "oversize", "expected": "fail with TRUNCAT", "outcome": "failed", "full": 226, "brief": 137, "diagnosis": "OUTPUT_TRUNCATED", "needsReview": true, "diagnosticTokens": 2257, "briefDiagnosticTokens": 197, "observed": "OUTPUT_TRUNCATED", "pass": true, "cliCalls": 5, "ms": 372}
+{"case": "type", "expected": "fail with OUTPUT", "outcome": "failed", "full": 225, "brief": 131, "diagnosis": "INVALID_OUTPUT", "needsReview": true, "diagnosticTokens": 208, "briefDiagnosticTokens": 168, "observed": "INVALID_OUTPUT", "pass": true, "cliCalls": 5, "ms": 337}
+{"case": "nonzero", "expected": "fail with bad date at row 7", "outcome": "failed", "full": 235, "brief": 141, "diagnosis": "PROCESS_EXIT", "needsReview": true, "diagnosticTokens": 218, "briefDiagnosticTokens": 173, "observed": "PROCESS_EXIT", "pass": true, "cliCalls": 5, "ms": 377}
+{"case": "false_success", "expected": "business failure despite exit 0", "outcome": "succeeded", "full": 244, "brief": 109, "observed": "process succeeded, required PDF missing", "pass": true, "cliCalls": 3, "ms": 287}
+{"case": "shipment", "expected": "parallel packing + labels, skip reject and ship once", "outcome": "succeeded", "full": 389, "brief": 105, "observed": "two workers overlapped, one shipment", "pass": true, "cliCalls": 7, "ms": 638}
+{"case": "invalid_address", "expected": "fail at reject, do not ship", "outcome": "failed", "full": 397, "brief": 140, "diagnosis": "PROCESS_EXIT", "needsReview": true, "diagnosticTokens": 310, "briefDiagnosticTokens": 265, "observed": "rejected, no new shipment", "pass": true, "cliCalls": 4, "ms": 336}
+{"case": "concurrent_submit", "expected": "one side effect per key", "observed": "6 simultaneous callers, 1 run", "pass": true, "cliCalls": 7, "ms": 281}
+{"case": "clean_environment", "expected": "explicit variable kept, parent marker absent", "outcome": "succeeded", "full": 218, "brief": 102, "observed": ["branch3", null], "pass": true, "cliCalls": 3, "ms": 333}
+{"case": "unreviewed", "expected": "no retry without a review note", "outcome": "failed", "full": 219, "brief": 129, "diagnosis": "PROCESS_EXIT", "needsReview": true, "diagnosticTokens": 208, "briefDiagnosticTokens": 163, "observed": "empty review rejected", "pass": true, "cliCalls": 6, "ms": 415}
+{"case": "reviewed", "expected": "new linked run with one side effect", "outcome": "succeeded", "full": 252, "brief": 129, "observed": "one linked retry", "pass": true, "cliCalls": 4, "ms": 312}
+{"case": "migrate", "expected": "recipe moved to a different directory", "outcome": "succeeded", "full": 222, "brief": 105, "observed": "independent destination, original log untouched", "pass": true, "cliCalls": 4, "ms": 328}
+{"case": "edited_recipe", "expected": "refuse edited recipe", "observed": "RECIPE_DIGEST_MISMATCH", "pass": true, "cliCalls": 1, "ms": 30}
+{"case": "stale_editor", "expected": "keep competing registration intact", "observed": "stale registration refused", "pass": true, "cliCalls": 2, "ms": 69}
+{"case": "rollback", "expected": "restore as new revision", "outcome": "succeeded", "full": 232, "brief": 107, "observed": "ship@3 reproduced ship@1", "pass": true, "cliCalls": 4, "ms": 314}
+{"case": "busy_shutdown", "expected": "do not abandon in-flight job", "outcome": "succeeded", "full": 227, "brief": 102, "observed": "busy service refused shutdown", "pass": true, "cliCalls": 5, "ms": 1304}
+{"case": "file_inbox", "expected": "create local input, run once", "outcome": "succeeded", "full": 227, "brief": 106, "observed": "one observed creation", "pass": true, "cliCalls": 8, "ms": 721}
+{"case": "overdue", "expected": "passive doctor stays offline, normal query resumes schedule", "outcome": "succeeded", "full": 231, "brief": 110, "observed": "one overdue execution after restart", "pass": true, "cliCalls": 8, "ms": 1842}
+{"case": "timer_drift", "expected": "do not silently run changed scheduled code", "outcome": "succeeded", "full": 233, "brief": 112, "observed": "paused before running changed code", "pass": true, "cliCalls": 19, "ms": 2123}
+{"case": "bulk_scan", "expected": "custom extension, no side effects or partial registration", "observed": "two registrations, atomic rollback on conflict", "pass": true, "cliCalls": 9, "ms": 277}

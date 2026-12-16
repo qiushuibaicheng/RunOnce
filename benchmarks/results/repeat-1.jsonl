@@ -1,0 +1,16 @@
+{"version": "0.10.0", "n": 1, "mode": "direct_each", "passed": true, "receipts": 1, "ms": 91, "tokens": 800, "runIds": 0}
+{"version": "0.10.0", "n": 1, "mode": "direct_batch", "passed": true, "receipts": 1, "ms": 150, "tokens": 1, "runIds": 0}
+{"version": "0.10.0", "n": 1, "mode": "run_each", "passed": true, "receipts": 1, "ms": 243, "tokens": 105, "runIds": 1}
+{"version": "0.10.0", "n": 1, "mode": "run_batch", "passed": true, "receipts": 1, "ms": 236, "tokens": 107, "runIds": 1}
+{"version": "0.10.0", "n": 3, "mode": "direct_each", "passed": true, "receipts": 3, "ms": 193, "tokens": 2400, "runIds": 0}
+{"version": "0.10.0", "n": 3, "mode": "direct_batch", "passed": true, "receipts": 1, "ms": 224, "tokens": 1, "runIds": 0}
+{"version": "0.10.0", "n": 3, "mode": "run_each", "passed": true, "receipts": 3, "ms": 708, "tokens": 314, "runIds": 3}
+{"version": "0.10.0", "n": 3, "mode": "run_batch", "passed": true, "receipts": 1, "ms": 442, "tokens": 106, "runIds": 1}
+{"version": "0.10.0", "n": 12, "mode": "direct_each", "passed": true, "receipts": 12, "ms": 701, "tokens": 9600, "runIds": 0}
+{"version": "0.10.0", "n": 12, "mode": "direct_batch", "passed": true, "receipts": 1, "ms": 613, "tokens": 1, "runIds": 0}
+{"version": "0.10.0", "n": 12, "mode": "run_each", "passed": true, "receipts": 12, "ms": 2837, "tokens": 1244, "runIds": 12}
+{"version": "0.10.0", "n": 12, "mode": "run_batch", "passed": true, "receipts": 1, "ms": 1043, "tokens": 104, "runIds": 1}
+{"version": "0.10.0", "n": 30, "mode": "direct_each", "passed": true, "receipts": 30, "ms": 1793, "tokens": 24000, "runIds": 0}
+{"version": "0.10.0", "n": 30, "mode": "direct_batch", "passed": true, "receipts": 1, "ms": 1492, "tokens": 1, "runIds": 0}
+{"version": "0.10.0", "n": 30, "mode": "run_each", "passed": true, "receipts": 30, "ms": 7089, "tokens": 3151, "runIds": 30}
+{"version": "0.10.0", "n": 30, "mode": "run_batch", "passed": true, "receipts": 1, "ms": 2452, "tokens": 105, "runIds": 1}
