@@ -1,0 +1,4 @@
+interface:
+  display_name: "RunOnce"
+  short_description: "Discover and run reusable local tasks safely"
+  default_prompt: "Use $runonce to find and check an existing daily report task."

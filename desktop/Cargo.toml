@@ -1,0 +1,20 @@
+[workspace]
+
+[package]
+name = "smp-desktop"
+version = "0.3.0"
+license = "MIT"
+edition = "2024"
+
+[dependencies]
+async-channel = "2"
+gpui-kit = "1.0.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+chrono = "0.4"
+clap = { version = "4", features = ["derive", "env"] }
+smp-client = { path = "../crates/smp-client" }
+
+[profile.dev]
+debug = 0

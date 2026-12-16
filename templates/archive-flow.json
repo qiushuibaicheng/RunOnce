@@ -1,0 +1,34 @@
+{
+  "name": "reports.daily",
+  "description": "归档日报，再按首次归档的摘要校验并写入备份目录",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "source": { "type": "object" },
+      "directory": { "type": "object" }
+    },
+    "required": ["source", "directory"],
+    "additionalProperties": false
+  },
+  "steps": [
+    {
+      "id": "archive",
+      "uses": "files.archive",
+      "input": {
+        "source": { "from": "input.source" },
+        "directory": { "from": "input.directory" }
+      }
+    },
+    {
+      "id": "backup",
+      "uses": "files.archive",
+      "input": {
+        "source": { "from": "input.source" },
+        "directory": { "value": { "root": "backup", "relative": "" } },
+        "expectedSha256": { "from": "steps.archive.output.sha256" }
+      }
+    }
+  ],
+  "output": { "from": "steps.backup.output" },
+  "outputSchema": { "type": "object", "required": ["sha256", "path", "created"] }
+}

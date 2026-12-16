@@ -1,0 +1,56 @@
+# RunOnce
+
+**An agent writes a task once. RunOnce executes it again on demand.**
+
+[简体中文](./README.zh-CN.md) · [Windows x64 installer](https://github.com/qiushuibaicheng/RunOnce/releases/latest) · [Agent Skill](./skills/runonce/SKILL.md) · [Release notes](./CHANGELOG.md)
+
+RunOnce turns trusted Rust scripts and ordered flows into versioned local tasks. Agents can discover a saved preset, check it, start it and verify the result. Users can see who started a run, what step is running and how to stop the loop. The local service keeps working when the agent disconnects.
+
+## Try the included task
+
+Install the unsigned Windows x64 MSI after checking its SHA-256. Open **RunOnce** from Start. Click **启动本地服务** → **快捷任务** → **加载日报示例** → **按设定运行**. The Chinese desktop UI shows two steps. The first archives a sample report and the second verifies its digest before writing a backup. Repeating unchanged input reuses the files. The sample needs no Rust installation.
+
+With the service running, use PowerShell in the install directory. The installer does not change PATH.
+
+```powershell
+Set-Location "$env:LOCALAPPDATA\Programs\RunOnce"
+.\smp.exe example
+.\smp.exe search daily-report
+.\smp.exe check preset:daily-report@1 --count 1
+.\smp.exe start preset:daily-report@1 --count 1 --wait --brief
+```
+
+For a loop, use `--forever --delay-ms 10000` instead of `--count 1 --wait`. Keep the run ID. In the desktop select it and press **F8** to stop after the round, or **Shift+F8** to cancel now. From the terminal use `smp active` and `smp stop <runId>`. Inspect `smp diagnose <runId>` before retrying a failed operation. Stopping cannot undo writes.
+
+## Connect an agent
+
+Register a stdio server in your MCP client. Replace the sample path with the absolute path under your Windows account. Use `--read-only` to exclude start and stop. Without `--start-service`, start `smpd` separately.
+
+```json
+{
+  "mcpServers": {
+    "runonce": {
+      "command": "C:\\Users\\YOUR_NAME\\AppData\\Local\\Programs\\RunOnce\\runonce-mcp.exe",
+      "args": ["--start-service", "--actor", "my-agent"]
+    }
+  }
+}
+```
+
+Try asking the agent to find the daily-report preset, run it once and verify both files. The [RunOnce Skill](./skills/runonce/SKILL.md) provides reusable operating instructions. Copy the whole `skills/runonce` directory into your agent's skills directory if supported.
+
+| Tools | Purpose |
+| --- | --- |
+| `search`, `describe`, `check` | Find a pinned task and review inputs, effective repeat settings and blockers |
+| `start`, `active`, `status`, `stop` | Submit with a unique retry key, observe progress and control loops |
+| `diagnose`, `artifacts`, `artifact` | Locate failed operations and verify current file digests |
+
+A preset can include loop settings. Send `"repeat":{"mode":"count","count":1,"delayMs":0}` for a single run. Retry a lost start response with the **same** key and arguments. Use a new key for a new intent.
+
+## Author and operate
+
+Install Rust and native build tools to write new scripts. `smp init` scaffolds the SDK and manifest. Use `smp try` with safe inputs, `smp publish --from-run <id>` to promote a successful snapshot and `smp save` to name a reusable preset. See the [Chinese operator guide](./使用说明.md) and [build instructions](./CONTRIBUTING.md).
+
+Only run trusted code. Scripts have your OS account's permissions. Read [Security](./SECURITY.md). Existing SMP users keep the same CLI, service and `SMP_HOME`. Stop active work and shut down the old service before upgrading. Uninstall leaves local data intact.
+
+This release targets Windows x64. Linux and macOS source builds are experimental. RunOnce is [MIT licensed](./LICENSE). Binary distributions include third-party notices for the Rust dependencies, GPUI Kit and icons.

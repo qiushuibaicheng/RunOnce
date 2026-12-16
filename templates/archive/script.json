@@ -1,0 +1,36 @@
+{
+  "name": "files.archive",
+  "description": "按 SHA-256 归档文件，已有相同内容时跳过",
+  "timeoutMs": 120000,
+  "pathInputs": ["source", "directory"],
+  "inputSchema": {
+    "type": "object",
+    "required": ["source","directory"],
+    "additionalProperties": false,
+    "properties": {
+      "source": {"$ref": "#/$defs/path"},
+      "directory": {"$ref": "#/$defs/path"},
+      "expectedSha256": {"type":"string", "pattern":"^[0-9a-f]{64}$"}
+    },
+    "$defs": {
+      "path": {
+        "type": "object",
+        "properties": {
+          "root": {"type":"string", "minLength": 1},
+          "relative": {"type":"string"}
+        },
+        "required":["root","relative"],
+        "additionalProperties":false
+      }
+    }
+  },
+  "outputSchema": {
+    "type":"object",
+    "required":["sha256","path","created"],
+    "properties":{
+      "sha256":{"type":"string"},
+      "path":{"type":"string"},
+      "created":{"type":"boolean"}
+    }
+  }
+}
