@@ -140,7 +140,7 @@ pub struct Flow {
 pub fn capabilities() -> Value {
     json!({
         "product":"RunOnce","mcp":"runonce-mcp --start-service","version": VERSION, "protocol": 1, "hostTarget":TARGET,
-        "commands": ["retry","recipe","install-recipe","schedule","schedules","unschedule","commands","add","scan","remove","restore","rollback","capabilities","shutdown","init","bind","try","publish","catalog","search","save","check","start",
+        "cli":"smp","mcpOptional":true,"commands": ["run","doctor","skill","describe","retry","recipe","install-recipe","schedule","schedules","unschedule","commands","add","scan","remove","restore","rollback","capabilities","shutdown","init","bind","try","publish","catalog","search","save","check","start",
                      "history","active","status","stop","events","diagnose","watch","source","resolve","export","import","example","presets","artifacts","artifact","storage","prune"],
         "api":{"base":"/v1","auth":"Bearer from SMP_HOME/endpoint.json","actor":"X-SMP-Actor","requestKey":"Idempotency-Key",
             "get":["schedules","commands","capabilities","catalog?q=…","search?q=…&limit=8","describe?target=…","presets","runs?active=true","runs/{id}","runs/{id}/diagnosis","runs/{id}/artifacts","artifacts/{id}","runs/{id}/source?file=src/main.rs","events?after=0&runId=…","storage"],
@@ -168,6 +168,18 @@ pub fn capabilities() -> Value {
     })
 }
 
+/// The service returns at most 100 runs, newest first. Filter before truncating.
+pub fn recent(mut items: Value, target: Option<&str>, limit: usize) -> anyhow::Result<Value> {
+    let runs = items
+        .as_array_mut()
+        .ok_or_else(|| anyhow::anyhow!("Invalid history response"))?;
+    if let Some(target) = target {
+        runs.retain(|r| r["target"] == target || r["revision"] == target);
+    }
+    runs.truncate(limit);
+    Ok(items)
+}
+
 /// Reduce run receipts without dropping controls, terminal state or audit cursors.
 pub fn brief(mut value: Value) -> Value {
     if let Some(items) = value.as_array_mut() {
@@ -175,13 +187,61 @@ pub fn brief(mut value: Value) -> Value {
             *item = brief(item.take());
         }
     } else if value["runId"].is_string() && value["phase"].is_string() {
+        if value["detail"]["needsReview"] == true {
+            value["needsReview"] = json!(true);
+        }
+        // An explicit diagnosis should keep the write evidence and process exit codes.
+        // Bound both streams, which can be many KiB each even for a single process.
+        if let Some(processes) = value["processes"].as_array_mut() {
+            for process in processes {
+                for stream in ["stdout", "stderr"] {
+                    if let Some(text) = process[stream]["text"].as_str()
+                        && let Some((limit, _)) = text.char_indices().nth(240)
+                    {
+                        let sample = text[..limit].to_owned();
+                        process[stream]["text"] = json!(sample);
+                        process[stream]["truncated"] = json!(true);
+                    }
+                }
+            }
+        }
         let obj = value.as_object_mut().unwrap();
         obj.retain(|k, v| {
             !v.is_null() && !matches!(k.as_str(), "input" | "digest" | "detail" | "steps")
         });
-        if value["outcome"] == "failed" {
+        if !value["processes"].is_array()
+            && (matches!(
+                value["outcome"].as_str(),
+                Some("failed" | "interrupted" | "cancelled")
+            ) || value["needsReview"] == true)
+        {
             value["diagnose"] = json!(format!("smp diagnose {}", value["runId"].as_str().unwrap()));
         }
     }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brief_preserves_review_and_bounds_unicode_logs() {
+        let cancelled = brief(json!({"runId":"id","phase":"ended","outcome":"cancelled",
+            "detail":{"needsReview":true,"irrelevant":"trace"}}));
+        assert_eq!(cancelled["needsReview"], true);
+        assert_eq!(cancelled["diagnose"], "smp diagnose id");
+        assert!(cancelled.get("detail").is_none());
+        let diag = brief(
+            json!({"runId":"id","phase":"ended","outcome":"failed","code":"PROCESS_EXIT",
+           "processes":[{"exit":23,"stderr":{"text":"失败".repeat(400),"truncated":false}}],
+           "needsReview":true,"unknownWrite":true}),
+        );
+        assert_eq!(diag["processes"][0]["exit"], 23);
+        assert_eq!(diag["processes"][0]["stderr"]["text"], "失败".repeat(120));
+        assert_eq!(diag["processes"][0]["stderr"]["truncated"], true);
+        assert_eq!(diag["unknownWrite"], true);
+        assert_eq!(diag["needsReview"], true);
+        assert!(diag.get("diagnose").is_none());
+    }
 }

@@ -68,6 +68,15 @@ impl Spec {
             {
                 None
             }
+            #[cfg(windows)]
+            Err(e)
+                if self.pin
+                    && e.downcast_ref::<std::io::Error>()
+                        .and_then(|e| e.raw_os_error())
+                        == Some(1920) =>
+            {
+                return Err(e.context(format!("PROGRAM_UNREADABLE {}. --pin needs a readable executable. Specify the trusted interpreter's full path instead of a Windows app alias (for Python, check sys.executable).",program.display())));
+            }
             Err(e) => return Err(e.context("PROGRAM_UNREADABLE")),
         };
         Ok(Fingerprint {

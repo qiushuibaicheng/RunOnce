@@ -1,5 +1,7 @@
 # Security and trust
 
+The CLI starts the sibling service on demand, including for history and search. This resumes existing schedules in that data directory with the launcher’s environment. Use a private trusted home, a trusted binary directory and `--no-start` for passive access. Skill installation, status, local scan preview and shutdown never start the service. A Skill cannot enforce permissions on a client with shell access.
+
 RunOnce is a local tool for a single trusted OS account. Scripts, imported binaries, Cargo build scripts, trials and rebuilds execute with that account's permissions. Inspect code, dependencies, bindings and inputs before using them. Path validation, redaction, digests and process groups do not sandbox native code. Verify installer checksums from a trusted source. The Windows MSI is unsigned.
 
 - Keep `SMP_HOME` private. It holds `endpoint.json` (a bearer credential), snapshots, run data and logs. Do not expose the loopback HTTP service through a proxy or give its token to a model. Actor labels are self-reported.

@@ -8,12 +8,15 @@ RunOnce turns existing command lines, optional Rust SDK programs and flows into 
 
 ## Bring an existing script
 
-Start `smpd` or the desktop service. Use **添加脚本** or drop files onto the connected desktop window. For custom commands use `smp` from the install directory or your PATH. With an existing Python script in your project folder, run the following.
+Build the minimal portable package with `python tools/package.py --cli-only`. It includes `smp`, `smpd`, the Skill and an example. No desktop or MCP binary is needed. For a development build, use `cargo build --locked --bin smp --bin smpd`.
+
+The following examples target **0.10.0 source builds**. Check `smp --version` if using an older release. Put the binary folder on PATH for this shell or use the absolute path. From a project with an existing Python script, run
 
 ```sh
-smp add report --alias "monthly report" -- python report.py
-smp check report
-smp start report --wait --brief
+smp doctor --json
+smp add report --alias "monthly report" --expected 0 -- python report.py
+smp check report@1 --count 1 --json
+smp run report@1 --brief
 ```
 
 Registration stores a launch configuration. No project conversion, compiler or SDK is required. Specify the actual interpreter and working directory when needed. `smp scan .` previews a directory, `--apply` registers the batch. Add an interpreter mapping with `--runtime lua=lua`.
@@ -28,19 +31,25 @@ Registration stores a launch configuration. No project conversion, compiler or S
 
 Install the unsigned Windows x64 MSI after checking its SHA-256. Open **RunOnce** from Start. Click **启动本地服务** → **快捷任务** → **加载日报示例** → **按设定运行**. The Chinese desktop UI shows two steps. The first archives a sample report and the second verifies its digest before writing a backup. Repeating unchanged input reuses the files. The sample needs no Rust installation.
 
-With the service running, use PowerShell in the install directory. The installer does not change PATH.
+Use PowerShell in the install directory. The installer does not change PATH.
 
 ```powershell
 Set-Location "$env:LOCALAPPDATA\Programs\RunOnce"
 .\smp.exe example
 .\smp.exe search daily-report
 .\smp.exe check preset:daily-report@1 --count 1
-.\smp.exe start preset:daily-report@1 --count 1 --wait --brief
+.\smp.exe run preset:daily-report@1 --brief
 ```
 
-For a loop, use `--forever --delay-ms 10000` instead of `--count 1 --wait`. Keep the run ID. In the desktop select it and press **F8** to stop after the round, or **Shift+F8** to cancel now. From the terminal use `smp active` and `smp stop <runId>`. Inspect `smp diagnose <runId>` before retrying a failed operation. Stopping cannot undo writes.
+For a loop, use `smp start preset:daily-report@1 --forever --delay-ms 10000`. Keep the run ID. In the desktop select it and press **F8** to stop after the round, or **Shift+F8** to cancel now. From the terminal use `smp active` and `smp stop <runId>`. Inspect `smp diagnose <runId>` before retrying a failed operation. Stopping cannot undo writes.
 
-## Connect an agent
+## Connect an agent with the CLI
+
+Run `smp skill install` in the project or use `smp skill install --target codex` for the user. Check with `smp skill status` using the same target. Open a new session in a compatible host. The [Skill](./skills/runonce/SKILL.md) guides discovery, checks, execution, evidence and stop decisions. No MCP configuration is required.
+
+The CLI wakes the sibling `smpd` when needed, including on reads. This resumes existing schedules and uses the launcher's environment. Inspect passively with `smp --no-start doctor --json`. Use a private `SMP_HOME`. `smp run` waits for one round even on a looping preset. For deliberate loops use `smp start report@1 --forever --delay-ms 60000`, `smp active --brief` and `smp stop ID`. The desktop remains an optional monitor.
+
+## Optional MCP transport
 
 Register a stdio server in your MCP client. Replace the sample path with the absolute path under your Windows account. Use `--read-only` to exclude start and stop. Without `--start-service`, start `smpd` separately.
 
@@ -61,7 +70,7 @@ Try asking the agent to find the daily-report preset, run it once and verify bot
 | --- | --- |
 | `search`, `describe`, `check` | Find a pinned task and review inputs, effective repeat settings and blockers |
 | `start`, `active`, `status`, `stop` | Submit with a unique retry key, observe progress and control loops |
-| `diagnose`, `artifacts`, `artifact` | Locate failed operations and verify current file digests |
+| `history`, `diagnose`, `artifacts`, `artifact` | Locate failed operations and verify current file digests |
 
 The default tool set manages runs. Limit starts and stops with repeatable `--allow-target report@1`. For trusted hosts with full command execution authority, `--manage` adds registration, presets, restoration, rollback and scheduling. Never grant this flag to an untrusted host.
 

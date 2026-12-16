@@ -1,3 +1,10 @@
+# RunOnce v0.10.0 (unreleased)
+
+- CLI first. Start the local service on demand. Use `--no-start` to prevent waking scheduled work. Check compatibility with `doctor`.
+- `describe` exposes the pinned interface. `run` waits for one round even on looping presets.
+- Filter the latest runs with `history` via CLI or MCP. Keep write evidence when trimming large diagnostic logs.
+- Install and verify the bundled Skill offline with `skill install` and `skill status`. MCP and desktop remain optional.
+
 # RunOnce v0.9.0
 
 Use an existing non-interactive command from your own project directory. Drag scripts into the desktop or register a command with `smp add`. The Rust SDK remains available for deeper instrumentation.

@@ -1,18 +1,21 @@
 # RunOnce · Agent 编写一次，平台重复执行
 
-[English](./README.md) · [下载 Windows x64 安装包](https://github.com/qiushuibaicheng/RunOnce/releases/latest) · [MCP 与操作指南](./使用说明.md)
+[English](./README.md) · [下载 Windows x64 安装包](https://github.com/qiushuibaicheng/RunOnce/releases/latest) · [操作指南](./使用说明.md)
 
 把一次成功的操作保存为可重复执行的本地任务。Agent 可以编写脚本、试跑和查询证据。用户随时能在窗口或终端中看到哪一轮正在做什么，并停止它。
 
 ## 直接使用手头的脚本
 
-v0.9.0 支持直接登记非交互命令。服务启动后将已有脚本拖入桌面窗口，或在「快捷任务」点击「添加脚本」。平台只记录启动方法，原文件留在原处。使用自定义参数时，在脚本目录运行以下 PowerShell 命令。
+精简便携版用 `python tools/package.py --cli-only` 打包，包含 `smp`、`smpd`、Skill 和示例。开发时可直接执行 `cargo build --locked --bin smp --bin smpd`。桌面端和 MCP 都是可选入口。
+
+以下按 **0.10.0 源码构建版** 编写。下载旧版时先用 `smp --version` 核对功能。平台只记录启动方法，原文件留在原处。在脚本目录中用 PowerShell 执行以下命令。便携版把第一行换成实际路径。
 
 ```powershell
 $smp = "$env:LOCALAPPDATA\Programs\RunOnce\smp.exe"
-& $smp add report --alias '销售报表' -- python report.py
-& $smp check report
-& $smp start report --wait --brief
+& $smp doctor --json
+& $smp add report --alias '销售报表' --expected 0 -- python report.py
+& $smp check report@1 --count 1 --json
+& $smp run report@1 --brief
 ```
 
 脚本依赖沿用本机环境。`smp scan` 支持目录预览与批量登记。用 `smp schedules` 查看定时和文件变化触发器。完整的条件与并行编排、权限、版本和迁移操作见[使用说明](./使用说明.md)。
@@ -32,20 +35,20 @@ $smp = "$env:LOCALAPPDATA\Programs\RunOnce\smp.exe"
 
 ## 让 Agent 接手
 
-在支持 stdio MCP 的客户端注册 `runonce-mcp.exe --start-service`，完整配置见[使用说明](./使用说明.md)。也可把 [RunOnce Skill](./skills/runonce/SKILL.md) 所在目录复制到 Agent 的技能目录。以下需求可用于验收。
+在项目根目录执行 `& $smp skill install`，再用 `& $smp skill status` 核对。打开新会话，告诉 Agent 可执行文件路径。支持项目技能的客户端可按 [RunOnce Skill](./skills/runonce/SKILL.md) 接手。只提供 MCP 的宿主另见[可选配置](./使用说明.md)。以下需求可用于验收。
 
 > 用 RunOnce 搜索已有的日报归档快捷任务，先检查后运行一次，报告运行编号、步骤结果和两份文件的实际校验状态。如有失败，请根据证据判断写入是否已经发生，先不要重试。
 
-在 Windows PowerShell 的安装目录中使用 `.\smp.exe`。CLI 支持一次输出一行 JSON。只运行 CLI 时，先在一个终端执行 `.\smpd.exe`，另一个终端中执行以下命令。
+在 Windows PowerShell 的安装目录中使用 `.\smp.exe`。CLI 支持一次输出一行 JSON。首次访问会唤起服务并恢复已有调度。只探测时加 `--no-start`。`run` 等待一轮结束，循环请显式使用 `start`。
 
 ```powershell
 .\smp.exe example
-.\smp.exe check preset:daily-report
-.\smp.exe --actor agent start preset:daily-report --wait
+.\smp.exe check preset:daily-report@1 --count 1
+.\smp.exe --actor agent run preset:daily-report@1 --brief
 .\smp.exe storage
 ```
 
-Linux 与 macOS 在二进制目录中使用 `./smpd` 和 `./smp`。macOS 桌面包的可执行文件位于 `RunOnce.app/Contents/MacOS`。关闭窗口仅退出客户端。需要结束服务时，先查 `smp active`，没有运行后执行 `smp shutdown`。
+Linux 与 macOS 在二进制目录中使用 `./smp`。macOS 桌面包的可执行文件位于 `RunOnce.app/Contents/MacOS`。关闭窗口仅退出客户端。需要结束服务时，先查 `smp active`，没有运行后执行 `smp shutdown`。
 
 ## 更多说明
 

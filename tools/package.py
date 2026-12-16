@@ -121,29 +121,36 @@ def check_paths(root, bins):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--headless", action="store_true", help="Only the service, CLI and sample")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--headless", action="store_true", help="CLI, service, sample and MCP")
+    variant.add_argument("--cli-only", action="store_true", help="CLI, service, Skill and sample without desktop or MCP")
     args = parser.parse_args()
+    headless = args.headless or args.cli_only
     if not __debug__:
         raise RuntimeError("Do not disable smoke-test assertions")
     os.environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([
         f"--remap-path-prefix={Path.home()}=/user",
         f"--remap-path-prefix={ROOT}=/src",
     ])
-    run("cargo", "build", "--release", "--locked", "-p", "smp", "--bins")
-    if not args.headless:
+    targets = ["--bin", "smp", "--bin", "smpd"] if args.cli_only else ["--bins"]
+    run("cargo", "build", "--release", "--locked", "-p", "smp", *targets)
+    if not headless:
         run("cargo", "build", "--locked", "--release", "--manifest-path", "desktop/Cargo.toml")
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="smp-build-") as tmp:
         work = Path(tmp)
         root = work / "RunOnce"
-        mac = sys.platform == "darwin" and not args.headless
+        mac = sys.platform == "darwin" and not headless
         subdir = Path("RunOnce.app/Contents/MacOS") if mac else Path(".")
         bins = root / subdir
         bins.mkdir(parents=True)
-        for name in ("smp", "smpd", "runonce-mcp"):
+        programs = ["smp", "smpd"]
+        if not args.cli_only:
+            programs.append("runonce-mcp")
+        for name in programs:
             shutil.copy2(ROOT / "target/release" / (name + SUFFIX), bins)
-        if not args.headless:
+        if not headless:
             shutil.copy2(ROOT / "desktop/target/release" / ("smp-desktop" + SUFFIX),
                          bins / ("RunOnce-Desktop" + SUFFIX))
         if mac:
@@ -154,7 +161,7 @@ def main():
         with service(bins, work / "version") as cli:
             about = cli("capabilities")
         sample(bins, work)
-        write_notices(root, about["hostTarget"], not args.headless)
+        write_notices(root, about["hostTarget"], not headless)
         shutil.copytree(ROOT / "skills/runonce", root / "skills/runonce")
         for name in ["README.md", "README.zh-CN.md", "使用说明.md", "templates/archive-flow.json",
                      "LICENSE", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md"]:
@@ -165,7 +172,9 @@ def main():
                  for p in sorted(root.rglob("*")) if p.is_file()]
         (root / "SHA256SUMS").write_text("".join(lines), encoding="utf8")
         name = f'RunOnce-{about["version"]}-{about["hostTarget"]}'
-        if args.headless:
+        if args.cli_only:
+            name += "-cli"
+        elif args.headless:
             name += "-headless"
         fmt = "zip" if sys.platform == "win32" else "gztar"
         archive = Path(shutil.make_archive(str(work / name), fmt, work, root.name))
@@ -176,6 +185,10 @@ def main():
             expected, relative = line.rstrip().split("  ", 1)
             assert sha256(extracted / relative) == expected
         smoke(extracted / subdir, test / "fresh")
+        if args.cli_only:
+            assert {p.name for p in extracted.glob("*" + SUFFIX) if p.is_file()
+                    and (SUFFIX or os.access(p, os.X_OK))} == {p + SUFFIX for p in programs}
+            run(sys.executable, ROOT / "tools/test_cli.py", extracted)
         result = dist / archive.name
         checksum = sha256(archive)
         shutil.copy2(archive, result)

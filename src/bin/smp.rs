@@ -11,9 +11,19 @@ use std::{
     time::Duration,
 };
 
+#[path = "smp/skill.rs"]
+mod skill;
+
 #[derive(Parser)]
-#[command(version, about = "RunOnce 本地脚本管理平台 · 先运行 smpd 启动服务")]
+#[command(
+    version,
+    about = "RunOnce · 本地脚本管理，按需启动 smpd，无需 MCP",
+    after_help = "首次使用  smp doctor --json\n登记脚本  smp add daily --expected 0 -- python report.py\n查找复用  smp search daily --json → smp check daily@1 --count 1 → smp run daily@1 --brief\n后台循环  smp start daily@1 --forever --delay-ms 60000 → smp stop <runId>\n安装技能  smp skill install --target codex"
+)]
 struct Cli {
+    /// 禁止唤起后台服务（启动后已有触发器会恢复调度）
+    #[arg(long, global = true, env = "SMP_NO_START")]
+    no_start: bool,
     #[arg(long, global = true, env = "SMP_HOME")]
     home: Option<PathBuf>,
     /// 输出单行 JSON
@@ -33,6 +43,21 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// 检查本机服务、版本与常用解释器，--no-start 仅探测
+    Doctor,
+    /// 在本地安装或检查随 CLI 内置的 RunOnce Skill
+    Skill {
+        #[command(subcommand)]
+        action: skill::Command,
+    },
+    /// 查看指定目标的接口与修订信息
+    Describe { target: String },
+    /// 只执行一次并等待结束，覆盖 preset 默认循环
+    Run {
+        target: String,
+        #[arg(long)]
+        input: Option<PathBuf>,
+    },
     /// 查询平台与命令
     Capabilities,
     /// 停止空闲的本机服务，存在活动任务时拒绝
@@ -212,8 +237,14 @@ enum Action {
     },
     /// 查看活动运行与停止命令
     Active,
-    /// 最近 100 次运行
-    History,
+    /// 从最近 100 次运行查找，默认按时间倒序
+    History {
+        /// 精确匹配固定目标或底层修订
+        #[arg(long)]
+        target: Option<String>,
+        #[arg(long,default_value_t=100,value_parser=clap::value_parser!(u32).range(1..=100))]
+        limit: u32,
+    },
     /// 查看当前状态和最新结果
     Status { id: String },
     /// 查看这次运行使用的脚本源码
@@ -437,11 +468,50 @@ fn run(cli: Cli) -> Result<(Value, bool)> {
     if let Action::Init { directory, name } = cli.command {
         return Ok((init(&directory, &name)?, false));
     }
+    if let Action::Skill { action } = cli.command {
+        return action.execute();
+    }
     let home = smp::data_dir(cli.home)?;
-    let api = Api::new(home, cli.actor, cli.key, Duration::from_secs(600))?;
+    let api = Api::new(home.clone(), cli.actor, cli.key, Duration::from_secs(600))?;
+    let autostart = !cli.no_start
+        && !matches!(
+            cli.command,
+            Action::Shutdown | Action::Scan { apply: false, .. }
+        );
+    if matches!(cli.command, Action::Doctor) {
+        let result = if autostart {
+            smp_client::ensure_service(&home, &api)
+        } else {
+            api.probe()
+        };
+        let cwd = std::env::current_dir()?;
+        let runtimes = [smp_client::interpreter("py").unwrap(), "node", "pwsh", "sh"]
+            .into_iter()
+            .map(|name| (name, json!(smp_client::resolve_program(&cwd, name))))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let (info, error) = match result {
+            Ok(info) => (info, None),
+            Err(e) => (Value::Null, Some(format!("{e:#}"))),
+        };
+        let ready = info["version"] == smp::VERSION;
+        return Ok((
+            json!({"ready":ready,"cli":smp::VERSION,"service":info["version"],
+            "workspace":home,"autoStart":autostart,"runtimes":runtimes,"mcpRequired":false,
+            "error":error.or_else(||(!ready).then(||"Service version mismatch. After active jobs finish, run smp shutdown and retry doctor.".to_owned()))}),
+            !ready,
+        ));
+    }
+    if autostart {
+        smp_client::launch(&home, &api)?;
+    }
     let mut wait_for_run = false;
     let value = match cli.command {
-        Action::Init { .. } => unreachable!(),
+        Action::Init { .. } | Action::Doctor | Action::Skill { .. } => unreachable!(),
+        Action::Describe { target } => api.request("describe",None,&[("target",target)])?,
+        Action::Run { target,input } => {
+            wait_for_run = true;
+            api.post("runs",json!(RunArgs{ target,input,count:Some(1),forever:false,delay_ms:None }.task()?))?
+        }
         Action::Add {
             name,
             cwd,
@@ -614,7 +684,7 @@ fn run(cli: Cli) -> Result<(Value, bool)> {
             api.post("runs", json!(task.task()?))?
         }
         Action::Active => api.get("runs?active=true")?,
-        Action::History => api.get("runs")?,
+        Action::History {target,limit} => smp::recent(api.get("runs")?,target.as_deref(),limit as usize)?,
         Action::Watch { id } => {
             wait_for_run = true;
             json!({"runId":id})
@@ -665,7 +735,20 @@ fn run(cli: Cli) -> Result<(Value, bool)> {
 }
 
 fn main() -> ExitCode {
-    let mut cli = Cli::parse();
+    let mut cli = Cli::try_parse().unwrap_or_else(|e| {
+        let machine = std::env::args_os()
+            .skip(1)
+            .take_while(|s| s != "--")
+            .any(|s| s == "--json" || s == "--brief");
+        if machine && e.use_stderr() {
+            println!(
+                "{}",
+                json!({"code":"INVALID_ARGUMENTS","error":e.to_string()})
+            );
+            std::process::exit(2);
+        }
+        e.exit()
+    });
     let brief = cli.brief;
     cli.json |= brief;
     let compact = cli.json;

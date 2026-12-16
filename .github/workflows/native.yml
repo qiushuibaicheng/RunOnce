@@ -32,6 +32,7 @@ jobs:
       - name: Exercise existing scripts and scheduler
         run: |
           cargo build -p smp --bins --locked
+          python tools/test_cli.py target/debug
           python tools/test_commands.py target/debug
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
@@ -44,6 +45,7 @@ jobs:
           cargo clippy --manifest-path desktop/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path desktop/Cargo.toml --locked
           python tools/package.py
+          python tools/package.py --cli-only
       - name: Check Windows installer and MCP
         if: runner.os == 'Windows'
         shell: pwsh

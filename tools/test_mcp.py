@@ -26,7 +26,7 @@ async def session(bins, data, readonly=False, manage=False, restricted=False):
         hello = await client.initialize()
         assert hello.serverInfo.name == "runonce"
         names = {tool.name for tool in (await client.list_tools()).tools}
-        assert len(names) == (8 if readonly else 18 if manage else 10)
+        assert len(names) == (9 if readonly else 19 if manage else 11)
 
         async def call(tool_name, **args):
             result = await client.call_tool(tool_name, args)
@@ -34,6 +34,8 @@ async def session(bins, data, readonly=False, manage=False, restricted=False):
             return json.loads(result.content[0].text)
 
         assert await call("active") == []
+        assert "history" in names
+        assert (await client.call_tool("history", {"limit": 0})).isError
         if restricted:
             assert "register" not in names
             blocked = await client.call_tool("start", {"target":"preset:daily-report@1", "key":"blocked-1"})
@@ -45,6 +47,9 @@ async def session(bins, data, readonly=False, manage=False, restricted=False):
                     break
                 await asyncio.sleep(.1)
             assert result["detail"]["output"]["stdout"].strip() == "agent"
+            history = await call("history", target="agent.script@1", limit=1)
+            assert history[0]["runId"] == receipt["runId"]
+            assert "input" not in history[0] and "detail" not in history[0]
             return
         if manage:
             script = data.parent / "任务.py"

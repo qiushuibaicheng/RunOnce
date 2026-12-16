@@ -11,7 +11,7 @@ cargo clippy --manifest-path desktop/Cargo.toml --all-targets --locked -- -D war
 cargo test --manifest-path desktop/Cargo.toml --locked
 ```
 
-Start `target/debug/smpd` first for local development. Use `target/debug/smp`, `target/debug/runonce-mcp` or `desktop/target/debug/smp-desktop` with the same data directory. The precompiled example is added only at packaging time.
+The CLI starts its sibling service on demand. Run `python tools/test_cli.py target/debug` to exercise cold starts without MCP. Use `target/debug/smp`, `target/debug/runonce-mcp` or `desktop/target/debug/smp-desktop` with the same data directory. The precompiled example is added only at packaging time.
 
 ## Windows release checks
 

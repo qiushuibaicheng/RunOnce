@@ -148,6 +148,14 @@ fn tools(read_only: bool, manage: bool) -> Vec<Value> {
         object(json!({}), &[]),
     );
     add(
+        "history",
+        "Find a runId among the newest 100 runs. Optional pinned target filter. Returns up to 5 compact receipts by default.",
+        object(
+            json!({"target":target,"limit":{"type":"integer","minimum":1,"maximum":100}}),
+            &[],
+        ),
+    );
+    add(
         "status",
         "Get a compact receipt. Set full for inputs and output.",
         object(json!({"runId":run,"full":{"type":"boolean"}}), &["runId"]),
@@ -258,6 +266,11 @@ impl Server {
             "check" => api.post("checks", args)?,
             "start" => smp::brief(api.post("runs", args)?),
             "active" => smp::brief(api.get("runs?active=true")?),
+            "history" => smp::brief(smp::recent(
+                api.get("runs")?,
+                args["target"].as_str(),
+                args["limit"].as_u64().unwrap_or(5) as usize,
+            )?),
             "status" => {
                 let run = api.get(&format!("runs/{id}"))?;
                 if args["full"] == true {

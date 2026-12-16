@@ -49,6 +49,18 @@ impl Api {
         body: Option<Value>,
         params: &[(&str, String)],
     ) -> Result<Value> {
+        self.send(path, body, params, None)
+    }
+    pub fn probe(&self) -> Result<Value> {
+        self.send("capabilities", None, &[], Some(Duration::from_secs(2)))
+    }
+    fn send(
+        &self,
+        path: &str,
+        body: Option<Value>,
+        params: &[(&str, String)],
+        timeout: Option<Duration>,
+    ) -> Result<Value> {
         // smpd picks a new port and token on restart.
         let endpoint: Endpoint =
             serde_json::from_slice(&fs::read(self.home.join("endpoint.json")).with_context(
@@ -60,6 +72,9 @@ impl Api {
         } else {
             self.client.get(url)
         };
+        if let Some(limit) = timeout {
+            request = request.timeout(limit);
+        }
         if let Some(key) = &self.key {
             request = request.header("Idempotency-Key", key);
         }
@@ -88,33 +103,94 @@ impl Api {
 }
 
 pub fn launch(home: &std::path::Path, api: &Api) -> Result<()> {
-    if api.get("capabilities").is_ok() {
-        return Ok(());
+    ensure_service(home, api).map(drop)
+}
+
+pub fn ensure_service(home: &std::path::Path, api: &Api) -> Result<Value> {
+    if let Ok(info) = api.probe() {
+        return Ok(info);
     }
     let exe =
         std::env::current_exe()?.with_file_name(format!("smpd{}", std::env::consts::EXE_SUFFIX));
-    let mut cmd = std::process::Command::new(&exe);
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x08000000);
-    use std::process::Stdio;
-    let mut daemon = cmd
+    spawn_service(&exe, home).with_context(|| format!("无法启动 {}", exe.display()))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Ok(info) = api.probe() {
+            return Ok(info);
+        }
+    }
+    anyhow::bail!(
+        "本地服务启动超时，请检查目录权限或前台运行 {} --home \"{}\"",
+        exe.display(),
+        home.display()
+    )
+}
+
+#[cfg(not(windows))]
+fn spawn_service(exe: &std::path::Path, home: &std::path::Path) -> Result<()> {
+    use std::process::{Command, Stdio};
+    let mut daemon = Command::new(exe)
         .arg("--home")
         .arg(home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| anyhow::anyhow!("无法启动 {} · {e}", exe.display()))?;
+        .spawn()?;
     std::thread::spawn(move || {
         let _ = daemon.wait();
     });
-    for _ in 0..35 {
-        std::thread::sleep(Duration::from_millis(100));
-        if api.get("capabilities").is_ok() {
-            return Ok(());
+    Ok(())
+}
+
+#[cfg(windows)]
+fn spawn_service(exe: &std::path::Path, home: &std::path::Path) -> Result<()> {
+    // Inherited capture pipes can keep an agent waiting for EOF until smpd exits.
+    // Redirecting stdio alone doesn't prevent other inheritable handles on Windows.
+    use std::{os::windows::ffi::OsStrExt, ptr::null};
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{CREATE_NO_WINDOW, CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
+    };
+    let app: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let dir: Vec<u16> = home.as_os_str().encode_wide().collect();
+    anyhow::ensure!(!dir.contains(&0) && !dir.contains(&34), "Invalid SMP_HOME");
+    let mut line: Vec<u16> = "smpd --home \"".encode_utf16().collect();
+    line.extend_from_slice(&dir);
+    // Escape any trailing backslashes before the closing quote.
+    line.extend(dir.iter().rev().take_while(|&&c| c == 92));
+    line.extend([34, 0]);
+    let startup = STARTUPINFOW {
+        cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: both buffers are NUL-terminated and live throughout CreateProcessW.
+    // Only close valid handles owned by us after a successful return.
+    unsafe {
+        if CreateProcessW(
+            app.as_ptr(),
+            line.as_mut_ptr(),
+            null(),
+            null(),
+            0,
+            CREATE_NO_WINDOW,
+            null(),
+            null(),
+            &startup,
+            &mut process,
+        ) == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
         }
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
     }
-    anyhow::bail!("本地服务启动超时，请检查数据目录是否可写")
+    Ok(())
+}
+
+pub fn user_home() -> Result<PathBuf> {
+    dirs::home_dir().context("Cannot find user directory. Specify --dir")
 }
 
 /// Preserve the registering client's interpreter, including virtualenv symlinks.
