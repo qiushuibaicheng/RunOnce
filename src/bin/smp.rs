@@ -752,9 +752,20 @@ fn main() -> ExitCode {
     let brief = cli.brief;
     cli.json |= brief;
     let compact = cli.json;
+    let guide = matches!(
+        cli.command,
+        Action::Skill {
+            action: skill::Command::Show { .. }
+        }
+    );
     let (value, failed) = run(cli).unwrap_or_else(|e| (json!({"error":format!("{e:#}")}), true));
     let value = if brief { smp::brief(value) } else { value };
-    if compact {
+    if guide && !compact && !failed {
+        print!(
+            "{}",
+            value["content"].as_str().expect("embedded Skill text")
+        )
+    } else if compact {
         println!("{value}")
     } else {
         println!("{value:#}")

@@ -35,6 +35,8 @@ $smp = "$env:LOCALAPPDATA\Programs\RunOnce\smp.exe"
 
 ## 让 Agent 接手
 
+最短的接入方式是告诉 Agent “先用 `smp skill show` 读取说明，再按我的要求操作”。这条命令直接输出内置 Skill，不写入文件，也不会启动服务。编写任务和使用可选 MCP 时，可分别读取 `smp skill show author` 与 `smp skill show mcp`。
+
 在项目根目录执行 `& $smp skill install`，再用 `& $smp skill status` 核对。打开新会话，告诉 Agent 可执行文件路径。支持项目技能的客户端可按 [RunOnce Skill](./skills/runonce/SKILL.md) 接手。只提供 MCP 的宿主另见[可选配置](./使用说明.md)。以下需求可用于验收。
 
 > 用 RunOnce 搜索已有的日报归档快捷任务，先检查后运行一次，报告运行编号、步骤结果和两份文件的实际校验状态。如有失败，请根据证据判断写入是否已经发生，先不要重试。

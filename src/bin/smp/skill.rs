@@ -21,10 +21,22 @@ const FILES: &[(&str, &str)] = &[
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// 输出内置操作说明，不安装文件
+    Show {
+        #[arg(value_enum, default_value = "guide")]
+        page: Page,
+    },
     /// 仅新建 runonce 子目录，已有内容不覆盖
     Install(Location),
     /// 逐文件核对当前版本，无需启动服务
     Status(Location),
+}
+
+#[derive(ValueEnum, Clone)]
+pub enum Page {
+    Guide,
+    Author,
+    Mcp,
 }
 
 #[derive(ValueEnum, Clone)]
@@ -62,7 +74,17 @@ impl Location {
 impl Command {
     pub fn execute(self) -> Result<(Value, bool)> {
         let install = matches!(self, Self::Install(_));
-        let (Self::Install(loc) | Self::Status(loc)) = self;
+        let loc = match self {
+            Self::Install(loc) | Self::Status(loc) => loc,
+            Self::Show { page } => {
+                let (name, content) = FILES[match page {
+                    Page::Guide => 0,
+                    Page::Author => 2,
+                    Page::Mcp => 3,
+                }];
+                return Ok((json!({"file":name,"content":content}), false));
+            }
+        };
         let path = loc.path()?;
         let parent = path.parent().context("Invalid installation directory")?;
         let mut created = false;

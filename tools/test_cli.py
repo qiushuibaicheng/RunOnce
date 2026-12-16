@@ -43,6 +43,10 @@ def test(bins):
         assert cli("run", "tick", "--forever", failed=True)["code"] == "INVALID_ARGUMENTS"
         cli("shutdown", failed=True)
         assert not cli("skill", "status", failed=True)["ready"]
+        assert "name: runonce" in cli("skill", "show")["content"]
+        assert "smp add" in cli("skill", "show", "author")["content"]
+        assert "history" in cli("skill", "show", "mcp")["content"]
+        assert not (cwd / ".agents").exists()
         assert cli("skill", "install")["created"]
         assert cli("skill", "status")["ready"]
         dest = cwd / "临时 skills"

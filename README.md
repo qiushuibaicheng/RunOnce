@@ -45,6 +45,8 @@ For a loop, use `smp start preset:daily-report@1 --forever --delay-ms 10000`. Ke
 
 ## Connect an agent with the CLI
 
+For a client without automatic Skill discovery, ask it to read `smp skill show` first. The embedded guide and the optional `smp skill show author` and `smp skill show mcp` pages work offline without installation.
+
 Run `smp skill install` in the project or use `smp skill install --target codex` for the user. Check with `smp skill status` using the same target. Open a new session in a compatible host. The [Skill](./skills/runonce/SKILL.md) guides discovery, checks, execution, evidence and stop decisions. No MCP configuration is required.
 
 The CLI wakes the sibling `smpd` when needed, including on reads. This resumes existing schedules and uses the launcher's environment. Inspect passively with `smp --no-start doctor --json`. Use a private `SMP_HOME`. `smp run` waits for one round even on a looping preset. For deliberate loops use `smp start report@1 --forever --delay-ms 60000`, `smp active --brief` and `smp stop ID`. The desktop remains an optional monitor.
