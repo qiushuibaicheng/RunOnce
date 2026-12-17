@@ -188,7 +188,9 @@ def main():
         if args.cli_only:
             assert {p.name for p in extracted.glob("*" + SUFFIX) if p.is_file()
                     and (SUFFIX or os.access(p, os.X_OK))} == {p + SUFFIX for p in programs}
-            run(sys.executable, ROOT / "tools/test_cli.py", extracted)
+            # Keep the failing assertion and traceback in the CI log on Windows.
+            from test_cli import test as test_cli
+            test_cli(extracted)
         result = dist / archive.name
         checksum = sha256(archive)
         shutil.copy2(archive, result)
