@@ -8,7 +8,7 @@
 
 精简便携版用 `python tools/package.py --cli-only` 打包，包含 `smp`、`smpd`、Skill 和示例。开发时可直接执行 `cargo build --locked --bin smp --bin smpd`。桌面端和 MCP 都是可选入口。
 
-以下按 **0.10.0 源码构建版** 编写。下载旧版时先用 `smp --version` 核对功能。平台只记录启动方法，原文件留在原处。在脚本目录中用 PowerShell 执行以下命令。便携版把第一行换成实际路径。
+也可以直接下载 [Windows x64 精简便携版](https://github.com/qiushuibaicheng/RunOnce/releases/download/v0.10.0/RunOnce-0.10.0-x86_64-pc-windows-msvc-cli.zip)。完整解压，保留同目录的 `smp.exe` 和 `smpd.exe`。平台只记录启动方法，脚本留在原处。在脚本目录中用 PowerShell 执行以下命令。便携版把第一行换成实际路径。
 
 ```powershell
 $smp = "$env:LOCALAPPDATA\Programs\RunOnce\smp.exe"
@@ -53,6 +53,8 @@ $smp = "$env:LOCALAPPDATA\Programs\RunOnce\smp.exe"
 Linux 与 macOS 在二进制目录中使用 `./smp`。macOS 桌面包的可执行文件位于 `RunOnce.app/Contents/MacOS`。关闭窗口仅退出客户端。需要结束服务时，先查 `smp active`，没有运行后执行 `smp shutdown`。
 
 ## 更多说明
+
+- [产品验证报告](https://github.com/qiushuibaicheng/RunOnce/blob/v0.10.0/benchmarks/README.md) 汇总真实客户端会话、脚本案例、Token 对照、失败与复测。
 
 - [使用说明](./使用说明.md) 包含脚本编写、预检、编排、迁移、凭据、数据保留和故障定位。
 - 本次仅发布 Windows x64 安装包。升级前先停任务，执行 `smp shutdown`，再关闭旧客户端。保留原有 `smp` 数据目录，卸载不清理任务数据。

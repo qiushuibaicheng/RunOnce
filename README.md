@@ -10,7 +10,7 @@ RunOnce turns existing command lines, optional Rust SDK programs and flows into 
 
 Build the minimal portable package with `python tools/package.py --cli-only`. It includes `smp`, `smpd`, the Skill and an example. No desktop or MCP binary is needed. For a development build, use `cargo build --locked --bin smp --bin smpd`.
 
-The following examples target **0.10.0 source builds**. Check `smp --version` if using an older release. Put the binary folder on PATH for this shell or use the absolute path. From a project with an existing Python script, run
+Download the [Windows x64 CLI ZIP](https://github.com/qiushuibaicheng/RunOnce/releases/download/v0.10.0/RunOnce-0.10.0-x86_64-pc-windows-msvc-cli.zip) and extract the entire folder. Keep `smp.exe` and `smpd.exe` together. Put the folder on PATH for this shell or use the absolute path. From a project with an existing Python script, run
 
 ```sh
 smp doctor --json

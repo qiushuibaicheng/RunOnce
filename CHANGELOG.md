@@ -1,9 +1,11 @@
-# RunOnce v0.10.0 (unreleased)
+# RunOnce v0.10.0 (2026-12-17)
 
 - CLI first. Start the local service on demand. Use `--no-start` to prevent waking scheduled work. Check compatibility with `doctor`.
 - `describe` exposes the pinned interface. `run` waits for one round even on looping presets.
 - Filter the latest runs with `history` via CLI or MCP. Keep write evidence when trimming large diagnostic logs.
 - Install and verify the bundled Skill offline with `skill install` and `skill status`. MCP and desktop remain optional.
+- Use `smp skill show` to read the guide without installing any files. The Windows CLI ZIP includes the CLI and service without the MCP server or desktop.
+- Review the [validation report](https://github.com/qiushuibaicheng/RunOnce/blob/v0.10.0/benchmarks/README.md) for task outcomes, token measurements and limitations.
 
 # RunOnce v0.9.0
 
